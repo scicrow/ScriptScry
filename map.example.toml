@@ -1,0 +1,26 @@
+# Optional config for file_map.py. Every entry is optional; the map works without this file.
+#     python3 file_map.py <repo> --config map.toml --open
+
+name = "MyTool"                       # page title (default: the folder name)
+
+# A "typical use" strip shown above the map
+flow = ["read_data()", "fit()", "predict()"]
+
+# include = ["R", "src"]              # default: R/ and src/ for R packages, else the whole repo
+# exclude = ["tests", ".venv"]        # default: tests, docs, virtual environments, build output
+# languages = ["r", "python"]         # default: both
+
+# Lane names, in the order the lanes are drawn. Keys are group ids: R filename prefixes
+# shared by two or more files (data-, fit- ...), Python package directories, or a group set
+# below. Groups not listed come after, ordered by how deep their files sit.
+[groups]
+data = "Data in"
+fit = "Model fitting"
+
+# Per file: the second line on its box, the description shown when it is selected, and its lane.
+# Without a summary here, the description comes from the file itself (module docstring, header
+# comment, or for R the first roxygen title); write one only when that is missing or too thin.
+[files."R/data-object.R"]
+label = "read_data()"
+summary = "Builds and validates the data object."
+group = "data"

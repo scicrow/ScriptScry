@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: header, typical-use strip and legend over the map; the file detail sits below it.
+   Groups are full-width lanes; ELK routes the links around the files. */
+:root {
+  --bg: #f6f7f8; --panel: #ffffff; --fg: #1c2127; --muted: #5b6672; --line: #d5dae0; --edge: #8a96a3;
+  --focus: #111827; --warn: #9a5b00;
+  --g0: #6b7280; --g0b: #eceef1;
+  --g1: #0f766e; --g1b: #e2f2f0;
+  --g2: #a15c07; --g2b: #f7ecd9;
+  --g3: #1d4ed8; --g3b: #e3eafb;
+  --g4: #7c3aed; --g4b: #ece6fb;
+  --g5: #be185d; --g5b: #f9e3ec;
+  --g6: #4d7c0f; --g6b: #eaf3dc;
+  --g7: #0369a1; --g7b: #e0f0f9;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14181d; --panel: #1c2229; --fg: #e6e9ed; --muted: #9aa5b1; --line: #313a44; --edge: #6d7a88;
+    --focus: #f3f4f6; --warn: #f2bd6b;
+    --g0: #a3adb9; --g0b: #252c34;
+    --g1: #5eead4; --g1b: #15302d;
+    --g2: #f2b95f; --g2b: #35290f;
+    --g3: #8fb0ff; --g3b: #1b2a52;
+    --g4: #c4a8ff; --g4b: #2b2250;
+    --g5: #f59ac0; --g5b: #40182c;
+    --g6: #b5dd73; --g6b: #26330f;
+    --g7: #7cc7f2; --g7b: #12303f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14181d; --panel: #1c2229; --fg: #e6e9ed; --muted: #9aa5b1; --line: #313a44; --edge: #6d7a88;
+  --focus: #f3f4f6; --warn: #f2bd6b;
+  --g0: #a3adb9; --g0b: #252c34;
+  --g1: #5eead4; --g1b: #15302d;
+  --g2: #f2b95f; --g2b: #35290f;
+  --g3: #8fb0ff; --g3b: #1b2a52;
+  --g4: #c4a8ff; --g4b: #2b2250;
+  --g5: #f59ac0; --g5b: #40182c;
+  --g6: #b5dd73; --g6b: #26330f;
+  --g7: #7cc7f2; --g7b: #12303f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.5;
+  padding-block: 24px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 1.6rem; font-weight: 600; margin: 0; text-wrap: balance; }
+code { font-family: var(--mono); font-size: 0.88em; }
+.sub { color: var(--muted); margin: 4px 0 0; max-width: 70ch; }
+.flow { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-family: var(--mono); font-size: 0.8rem; }
+.flow span.step { padding: 3px 9px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); }
+.flow span.arr { color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.82rem; color: var(--muted); }
+.legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.legend .dash, .legend .solid { display: inline-block; width: 22px; border-top: 2px solid var(--edge); margin-right: 6px; vertical-align: 3px; }
+.legend .dash { border-top-style: dashed; }
+.mapwrap { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 78vh; }
+.mapwrap .wait { margin: 14px 16px; color: var(--muted); font-size: 0.9rem; }
+svg.map { display: block; margin: 0 auto; }
+.lane { fill: var(--panel); stroke: var(--line); }
+.lanelabel { font-family: var(--mono); font-size: 11px; fill: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.node { cursor: pointer; outline: none; }
+.node rect { stroke-width: 1.4; }
+.node text { font-family: var(--mono); font-size: 12px; }
+.node .l2 { font-family: var(--font); font-size: 10.5px; fill: var(--muted); }
+.node:focus-visible rect { stroke: var(--focus); stroke-width: 2.6; }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.4; }
+.edge.back { stroke-dasharray: 5 4; }
+.edge.hidden { display: none; }
+svg.dim .node, svg.dim .edge { opacity: 0.18; }
+svg.dim .node.on, svg.dim .edge.on { opacity: 1; }
+svg.dim .edge.on { stroke: var(--focus); stroke-width: 2; }
+.node.sel rect { stroke: var(--focus); stroke-width: 2.8; }
+.util { margin: 0 10px 10px; padding: 7px 12px; border-radius: 6px; background: var(--g0b); border: 1px solid var(--line); font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.util button, .cols button { font: inherit; color: var(--fg); background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.util button:hover, .cols button:hover { text-decoration-color: var(--fg); }
+.util button { font-family: var(--mono); }
+.util .sel { font-weight: 600; text-decoration-color: var(--fg); }
+.detail { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; min-height: 150px; }
+.detail .head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; }
+.detail h2 { font-family: var(--mono); font-size: 1rem; font-weight: 500; margin: 0 0 2px; overflow-wrap: anywhere; }
+.detail .meta { color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; }
+.detail p { margin: 0 0 12px; max-width: 72ch; }
+.detail .copy { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 4px; padding: 1px 7px; cursor: pointer; }
+.detail .copy:hover { color: var(--fg); border-color: var(--fg); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 24px; }
+.cols h3 { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+.cols ul { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 0.82rem; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cols li { overflow-wrap: anywhere; }
+.none { color: var(--muted); font-size: 0.85rem; }
+.note { color: var(--muted); font-size: 0.85rem; max-width: 80ch; margin: 0; }
+.warn { color: var(--warn); }
+.toast { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 7px 14px; border-radius: 6px; font-size: 0.85rem; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { .node, .edge { transition: opacity 0.12s; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <p class="sub" id="sub"></p>
+  </header>
+  <div class="flow" id="flow" aria-label="Typical use" hidden></div>
+  <div class="legend" id="legend"></div>
+  <div class="mapwrap" id="mapwrap"><p class="wait">Laying out the map…</p></div>
+  <section class="detail" id="detail" aria-live="polite"></section>
+  <p class="note warn" id="warn" hidden></p>
+  <p class="note" id="note"></p>
+</main>
+<div class="toast" id="toast" hidden></div>
+
+<script>/*__ELK__*/</script>
+<script>
+const D = /*__DATA__*/null;
+(function () {
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const base = p => p.split("/").pop();
+  const files = D.files, all = Object.keys(files).sort();
+  const NW = 168, NH = 42;
+  // the file name alone where it is unique, else the path (Python projects have many __init__.py)
+  const nameCount = {}; all.forEach(k => { nameCount[base(k)] = (nameCount[base(k)] || 0) + 1; });
+  const short = k => nameCount[base(k)] > 1 ? k : base(k);
+
+  // ------------------------------------------------------------------ data
+  const edges = D.edges.filter(e => files[e.a] && files[e.b]);
+  const deps = {}, users = {};
+  all.forEach(k => { deps[k] = []; users[k] = []; });
+  edges.forEach(e => { deps[e.b].push(e.a); users[e.a].push(e.b); });
+  const hubs = all.filter(k => files[k].hub);
+  // files with no functions and no links (documentation, package-level code) are listed, not drawn
+  const quiet = all.filter(k => !files[k].hub && !files[k].defs.length && !deps[k].length && !users[k].length);
+  const drawn = all.filter(k => !files[k].hub && !quiet.includes(k));
+
+  // groups: the config's order first, then by mean dependency depth
+  const groups = {};
+  drawn.forEach(k => { (groups[files[k].group] = groups[files[k].group] || []).push(k); });
+  const cfgOrder = Object.keys(D.groups || {});
+  const meanCol = g => groups[g].reduce((a, k) => a + files[k].col, 0) / groups[g].length;
+  const rank = g => { const i = cfgOrder.indexOf(g); return i < 0 ? 1e9 : i; };
+  const order = Object.keys(groups).sort((a, b) => rank(a) - rank(b) || meanCol(a) - meanCol(b) || a.localeCompare(b));
+  order.forEach(g => groups[g].sort((a, b) => files[a].col - files[b].col || a.localeCompare(b)));
+  const label = g => (D.groups || {})[g] || g;
+  const PAL = ["g1", "g2", "g3", "g4", "g5", "g6", "g7"];
+  const gcol = {}; let pi = 0;
+  order.forEach(g => { gcol[g] = g === "native code" || g === "other" ? "g0" : PAL[pi++ % PAL.length]; });
+
+  // default view: the skeleton, i.e. an arrow is left out when the same dependency already runs
+  // through another file. Links between files that use each other are dashed.
+  const adj = {}; drawn.forEach(k => { adj[k] = []; });
+  edges.forEach(e => { if (!e.mutual && adj[e.a] && adj[e.b]) adj[e.a].push(e.b); });
+  function reach(a, b) {
+    const seen = new Set(), st = adj[a].filter(n => n !== b); st.forEach(n => seen.add(n));
+    while (st.length) { const c = st.pop(); for (const n of adj[c]) { if (n === b) return true; if (!seen.has(n)) { seen.add(n); st.push(n); } } }
+    return false;
+  }
+  const nMutual = edges.filter(e => e.mutual).length;
+  const showMutual = nMutual <= 6; // a big tangle of files importing each other would hide everything else
+  edges.forEach(e => {
+    e.route = !files[e.a].hub && !files[e.b].hub && drawn.includes(e.a) && drawn.includes(e.b);
+    e.show = e.route && (e.mutual ? showMutual : !reach(e.a, e.b));
+  });
+
+  // ------------------------------------------------------------------ page text
+  const isR = all.some(k => files[k].lang === "r"), isPy = all.some(k => files[k].lang === "python");
+  $("#title").textContent = D.name + " file map";
+  $("#sub").textContent = `How the ${all.length} files of ${D.name} depend on each other. Arrows run from the file that is built on to the file that uses it. Select a file for what it does and what it calls.`;
+  if ((D.flow || []).length) {
+    const fl = $("#flow"); fl.hidden = false;
+    fl.innerHTML = D.flow.map(s => `<span class="step">${esc(s)}</span>`).join('<span class="arr">→</span>');
+  }
+  $("#legend").innerHTML = order.map(g => `<span><i style="background:var(--${gcol[g]}b);border:1.5px solid var(--${gcol[g]})"></i>${esc(label(g))}</span>`).join("") +
+    `<span><span class="solid"></span>uses (arrow points to the user)</span>` +
+    (nMutual ? `<span><span class="dash"></span>files that use each other</span>` : "");
+  $("#note").innerHTML = (isR ? "R: a file uses another when it calls a function defined there. " : "") +
+    (isPy ? "Python: when it imports from it. " : "") +
+    `Shown by default is the skeleton: an arrow is left out when the same dependency already runs through another file. Select a file to see all its direct links.` +
+    (!showMutual ? ` ${nMutual} links between files that use each other are hidden until you select a file.` : "") +
+    ` Built ${esc(D.generated)} from <code>${esc(D.root)}</code>.`;
+  if (D.warnings.length) { const w = $("#warn"); w.hidden = false; w.textContent = D.warnings.join(" "); }
+
+  let toastT = null;
+  function copy(text) {
+    const t = $("#toast"), done = msg => { t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 1600); };
+    try { navigator.clipboard.writeText(text).then(() => done("Copied " + text), () => done(text)); } catch (e) { done(text); }
+  }
+  document.addEventListener("click", ev => { const b = ev.target.closest("[data-copy]"); if (b) { ev.preventDefault(); ev.stopPropagation(); copy(b.dataset.copy); } });
+
+  // ------------------------------------------------------------------ layout
+  // As in the original map, each group is a full-width lane and files sit in columns by
+  // dependency depth (dependencies on the left). As in Flash-P's network view (flashp-graph.js),
+  // ELK's layered algorithm then routes the links orthogonally: each link gets its own port on a
+  // file's face and its own track, and goes around files instead of through them. ELK runs in its
+  // interactive mode, which keeps the columns and the top-to-bottom order of the lane layout and
+  // widens the gaps between columns to make room for the links. ELK routes the skeleton; the
+  // other links, shown only when a file is selected, are routed afterwards (routeRest), so
+  // selecting a file never moves the layout.
+  const XS = 200, RS = 56, LT = 30, LB = 12, LG = 12, X0 = 14;
+
+  function lanePositions() {
+    let y = 8; const pos = {}, lanes = [];
+    order.forEach(g => {
+      const rowsAt = {};
+      groups[g].forEach(k => {
+        const c = files[k].col, r = rowsAt[c] = rowsAt[c] == null ? 0 : rowsAt[c] + 1;
+        pos[k] = { x: X0 + c * XS, y: y + LT + r * RS };
+      });
+      const rows = Math.max(...Object.values(rowsAt)) + 1;
+      const h = LT + rows * NH + (rows - 1) * (RS - NH) + LB;
+      lanes.push({ g, y, h }); y += h + LG;
+    });
+    return { pos, lanes, H: y };
+  }
+
+  // lanes from the files' final positions; neighbouring lanes meet halfway if they would overlap
+  function laneBoxes(pos, W) {
+    const bx = order.map(g => {
+      const ys = groups[g].map(k => pos[k].y);
+      return { g, top: Math.min(...ys) - LT, bot: Math.max(...ys) + NH + LB };
+    });
+    for (let i = 1; i < bx.length; i++) {
+      const gap = bx[i].top - bx[i - 1].bot;
+      if (gap < LG) { const mid = (bx[i].top + bx[i - 1].bot) / 2; bx[i - 1].bot = mid - LG / 2; bx[i].top = mid + LG / 2; }
+    }
+    return bx.map(b => ({ g: b.g, x: 6, y: b.top, w: W - 12, h: b.bot - b.top }));
+  }
+
+  // ELK keeps the columns and the top-to-bottom order of the files in each column, but it packs
+  // each column on its own, so a file can rise into the lane above. Move each lane down by just
+  // enough to clear the lanes above it (the shifts only grow downwards). Every horizontal run of
+  // a link moves with the files it passes between, and the vertical runs, which lie in the gaps
+  // between columns, stretch to match, so the routing stays valid.
+  function separateLanes(pos, routes) {
+    const laneIdx = {}; order.forEach((g, i) => groups[g].forEach(k => { laneIdx[k] = i; }));
+    const off = [0];
+    for (let i = 1; i < order.length; i++) {
+      const bottom = Math.max(...drawn.filter(k => laneIdx[k] < i).map(k => pos[k].y + NH + off[laneIdx[k]]));
+      const top = Math.min(...groups[order[i]].map(k => pos[k].y));
+      off.push(Math.max(off[i - 1], bottom + LB + LG + LT - top));
+    }
+    if (!off.some(o => o > 0.5)) return true;
+    const o = k => off[laneIdx[k]];
+    // columns, each with its files from top to bottom; the shifts must not decrease down a column
+    const cols = {};
+    drawn.forEach(k => { const x = Math.round(pos[k].x); (cols[x] = cols[x] || []).push(k); });
+    const colList = Object.keys(cols).map(Number).map(x => ({ x, ks: cols[x].sort((p, q) => pos[p].y - pos[q].y) }));
+    if (colList.some(c => c.ks.some((k, j) => j && o(k) < o(c.ks[j - 1])))) return false;
+    // the range of shifts a horizontal run at height y may take where it crosses a column
+    function allowed(y, xlo, xhi) {
+      let lo = -Infinity, hi = Infinity;
+      colList.forEach(c => {
+        if (c.x + NW <= xlo || c.x >= xhi) return;
+        const above = c.ks.filter(k => pos[k].y + NH <= y + 0.5).pop(), below = c.ks.find(k => pos[k].y >= y - 0.5);
+        if (above) lo = Math.max(lo, o(above));
+        if (below) hi = Math.min(hi, o(below));
+      });
+      return [lo, hi];
+    }
+    routes.forEach(({ pts, a, b }) => {
+      const n = pts.length, out = [];
+      const push = q => { const l = out[out.length - 1]; if (!l || Math.abs(l.x - q.x) > 0.01 || Math.abs(l.y - q.y) > 0.01) out.push(q); };
+      if (n === 2 && Math.abs(o(a) - o(b)) > 0.5) { // straight link between lanes: add a jog halfway
+        const xm = (pts[0].x + pts[1].x) / 2;
+        [[pts[0].x, o(a)], [xm, o(a)], [xm, o(b)], [pts[1].x, o(b)]].forEach(([x, d]) => push({ x, y: pts[0].y + d }));
+      } else {
+        for (let s = 0; s + 1 < n; s++) {
+          const p1 = pts[s], p2 = pts[s + 1];
+          if (Math.abs(p1.y - p2.y) > 0.5) continue; // vertical: its ends come from the runs beside it
+          let d;
+          if (s === 0) d = o(a);
+          else if (s + 2 === n) d = o(b);
+          else { const [lo, hi] = allowed(p1.y, Math.min(p1.x, p2.x), Math.max(p1.x, p2.x)); d = Math.min(Math.max(o(a), lo), hi); }
+          push({ x: p1.x, y: p1.y + d }); push({ x: p2.x, y: p2.y + d });
+        }
+      }
+      pts.splice(0, n, ...out);
+    });
+    drawn.forEach(k => { pos[k].y += o(k); });
+    return true;
+  }
+
+  function elkLayout() {
+    const seed = lanePositions();
+    const routed = edges.map((e, i) => i).filter(i => edges[i].show);
+    const graph = {
+      id: "root",
+      layoutOptions: {
+        "elk.algorithm": "layered",
+        "elk.direction": "RIGHT",
+        "elk.edgeRouting": "ORTHOGONAL",
+        "elk.layered.cycleBreaking.strategy": "INTERACTIVE",
+        "elk.layered.layering.strategy": "INTERACTIVE",
+        "elk.layered.crossingMinimization.strategy": "INTERACTIVE",
+        "elk.layered.nodePlacement.strategy": "INTERACTIVE",
+        "elk.separateConnectedComponents": "false",
+        "elk.layered.spacing.nodeNodeBetweenLayers": "44",
+        "elk.spacing.nodeNode": "16",
+        "elk.spacing.edgeNode": "14",
+        "elk.spacing.edgeEdge": "9",
+        "elk.layered.spacing.edgeEdgeBetweenLayers": "9",
+        "elk.layered.spacing.edgeNodeBetweenLayers": "14",
+        "elk.padding": `[top=${8 + LT},left=${X0},bottom=${LB + 8},right=${X0}]`,
+      },
+      children: drawn.map(k => ({ id: k, width: NW, height: NH, x: seed.pos[k].x, y: seed.pos[k].y })),
+      edges: routed.map(i => ({ id: "e" + i, sources: [edges[i].a], targets: [edges[i].b] })),
+    };
+    return new ELK().layout(graph).then(res => {
+      const pos = {}, routes = {};
+      res.children.forEach(n => { if (files[n.id]) pos[n.id] = { x: n.x, y: n.y }; });
+      if (drawn.some(k => !pos[k])) throw new Error("ELK did not place every file");
+      (res.edges || []).forEach(ed => {
+        const s = ed.sections && ed.sections[0];
+        if (s) routes[+ed.id.slice(1)] = [s.startPoint, ...(s.bendPoints || []), s.endPoint];
+      });
+      separateLanes(pos, Object.keys(routes).map(i => ({ pts: routes[i], a: edges[i].a, b: edges[i].b })));
+      const W = Math.ceil(res.width), boxes = laneBoxes(pos, W);
+      const H = Math.ceil(Math.max(res.height, ...boxes.map(b => b.y + b.h + 6)));
+      // lane labels are obstacles too, so a revealed link does not run through one
+      const obstacles = drawn.map(k => ({ x: pos[k].x, y: pos[k].y, w: NW, h: NH }))
+        .concat(boxes.map(b => ({ x: b.x, y: b.y, w: 20 + 8 * label(b.g).length, h: 24, label: true })));
+      routeRest(pos, routes, obstacles, H);
+      return { W, H, pos, boxes, routes, engine: "elk" };
+    });
+  }
+
+  // Route the links ELK did not lay out. Each leaves the source's right face, runs along a
+  // horizontal track that no file overlaps, and enters the target's left face. As in Flash-P's
+  // fanEndpoints, each file's links are spread across its face in the order of their other
+  // ends, and tracks already taken are avoided, so links do not run on top of each other.
+  function routeRest(pos, routes, obstacles, H) {
+    const todo = edges.map((e, i) => i).filter(i => edges[i].route && !routes[i]);
+    if (!todo.length) return;
+    const M = 7, STEP = 4;
+    const outs = {}, ins = {}, y1 = {}, y2 = {};
+    todo.forEach(i => { (outs[edges[i].a] = outs[edges[i].a] || []).push(i); (ins[edges[i].b] = ins[edges[i].b] || []).push(i); });
+    const spread = (lists, at, far) => Object.entries(lists).forEach(([k, ids]) => {
+      ids.sort((p, q) => pos[far(edges[p])].y - pos[far(edges[q])].y || pos[far(edges[p])].x - pos[far(edges[q])].x);
+      ids.forEach((i, j) => { at[i] = pos[k].y + NH * (j + 1) / (ids.length + 1); });
+    });
+    spread(outs, y1, e => e.b); spread(ins, y2, e => e.a);
+    const hUsed = [], vUsed = [];
+    const clashH = (y, lo, hi) => hUsed.some(s => Math.abs(s.y - y) < STEP - 0.1 && s.lo < hi && s.hi > lo);
+    const clashV = (x, lo, hi) => vUsed.some(s => Math.abs(s.x - x) < STEP - 0.1 && s.lo < hi && s.hi > lo);
+    // short links first, so they get the tracks closest to their files
+    todo.sort((p, q) => Math.abs(pos[edges[p].b].x - pos[edges[p].a].x) - Math.abs(pos[edges[q].b].x - pos[edges[q].a].x));
+    todo.forEach(i => {
+      const e = edges[i], A = pos[e.a], B = pos[e.b], ya = y1[i], yb = y2[i];
+      const x1 = A.x + NW, x2 = B.x;
+      let xa = x1 + 9, xb = x2 - 9;
+      const yLo = Math.min(ya, yb) - NH, yHi = Math.max(ya, yb) + NH;
+      for (let n = 0; n < 8 && clashV(xa, yLo, yHi); n++) xa += STEP;
+      for (let n = 0; n < 8 && clashV(xb, yLo, yHi); n++) xb -= STEP;
+      const lo = Math.min(xa, xb), hi = Math.max(xa, xb);
+      const blocked = obstacles.filter(P => P.x < hi && P.x + P.w > lo);
+      const vClear = (x, ya_, yb_) => obstacles.every(P => P.label || x < P.x - 2 || x > P.x + P.w + 2 || Math.max(ya_, yb_) < P.y - 2 || Math.min(ya_, yb_) > P.y + P.h + 2);
+      const free = y => y > 2 && y < H - 2 && blocked.every(P => y < P.y - M || y > P.y + P.h + M) && !clashH(y, lo, hi) && vClear(xa, ya, y) && vClear(xb, y, yb);
+      if (xb > xa && Math.abs(ya - yb) < 0.5 && free(ya)) { routes[i] = [{ x: x1, y: ya }, { x: x2, y: yb }]; hUsed.push({ y: ya, lo: x1, hi: x2 }); return; }
+      // candidate tracks: level with either end, or just above / below whatever is in the way,
+      // stepping outwards past tracks already taken
+      const cands = [];
+      const walk = (y, dir) => { for (let n = 0; n < 10; n++, y += dir * STEP) if (free(y)) { cands.push(y); return; } };
+      if (xb > xa) { walk(ya, -1); walk(ya, 1); walk(yb, -1); walk(yb, 1); }
+      blocked.forEach(P => { walk(P.y - M - 2, -1); walk(P.y + P.h + M + 2, 1); });
+      if (!blocked.length) walk(ya, 1);
+      const cost = y => Math.abs(y - ya) + Math.abs(y - yb);
+      const yc = cands.sort((p, q) => cost(p) - cost(q))[0];
+      if (yc == null) { routes[i] = [{ x: x1, y: ya }, { x: xa, y: ya }, { x: xa, y: yb }, { x: x2, y: yb }]; return; }
+      routes[i] = [{ x: x1, y: ya }, { x: xa, y: ya }, { x: xa, y: yc }, { x: xb, y: yc }, { x: xb, y: yb }, { x: x2, y: yb }];
+      hUsed.push({ y: yc, lo, hi });
+      vUsed.push({ x: xa, lo: Math.min(ya, yc), hi: Math.max(ya, yc) }, { x: xb, lo: Math.min(yc, yb), hi: Math.max(yc, yb) });
+    });
+  }
+
+  // Fallback without ELK: the same lanes, with Flash-P's fanned endpoints and staggered turns
+  // (as Flash-P falls back to dagre with taxi edges). Links may cross files here.
+  function laneLayout() {
+    const { pos, lanes, H } = lanePositions();
+    const maxCol = Math.max(0, ...drawn.map(k => files[k].col));
+    const W = X0 * 2 + maxCol * XS + NW;
+    const boxes = lanes.map(l => ({ g: l.g, x: 6, y: l.y, w: W - 12, h: l.h }));
+    const SPREAD = 0.8, TURN_MIN = 0.3, TURN_MAX = 0.62;
+    const out = {}, inn = {}, sy = {}, ty = {}, turn = {};
+    edges.forEach((e, i) => { if (e.route) { (out[e.a] = out[e.a] || []).push(i); (inn[e.b] = inn[e.b] || []).push(i); } });
+    const fan = (lists, at, far) => Object.entries(lists).forEach(([k, ids]) => {
+      ids.sort((p, q) => pos[far(edges[p])].y - pos[far(edges[q])].y || pos[far(edges[p])].x - pos[far(edges[q])].x);
+      const n = ids.length;
+      ids.forEach((i, j) => {
+        at[i] = pos[k].y + NH / 2 + (n === 1 ? 0 : j / (n - 1) - 0.5) * SPREAD * NH;
+        if (turn[i] == null) turn[i] = n === 1 ? 0.45 : TURN_MIN + (j / (n - 1)) * (TURN_MAX - TURN_MIN);
+      });
+    });
+    fan(out, sy, e => e.b); fan(inn, ty, e => e.a);
+    const routes = {};
+    edges.forEach((e, i) => {
+      if (!e.route) return;
+      const A = pos[e.a], B = pos[e.b], x1 = A.x + NW, x2 = B.x, ya = sy[i], yb = ty[i];
+      if (x2 > x1) {
+        const xt = x1 + (x2 - x1) * turn[i];
+        routes[i] = [{ x: x1, y: ya }, { x: xt, y: ya }, { x: xt, y: yb }, { x: x2, y: yb }];
+      } else { // backwards: out to the right, along the gap above the higher file, in from the left
+        const top = Math.min(A.y, B.y) - 3 - 2 * (i % 3);
+        routes[i] = [{ x: x1, y: ya }, { x: x1 + 10, y: ya }, { x: x1 + 10, y: top }, { x: x2 - 10, y: top }, { x: x2 - 10, y: yb }, { x: x2, y: yb }];
+      }
+    });
+    return { W, H, pos, boxes, routes, engine: "lanes" };
+  }
+
+  // Orthogonal polyline with small rounded corners.
+  function routeD(pts, r) {
+    const f = n => Math.round(n * 10) / 10;
+    let d = `M${f(pts[0].x)},${f(pts[0].y)}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i - 1], c = pts[i], n = pts[i + 1];
+      const l1 = Math.hypot(c.x - p.x, c.y - p.y), l2 = Math.hypot(n.x - c.x, n.y - c.y);
+      const rr = Math.min(r, l1 / 2, l2 / 2);
+      if (rr < 0.5) { d += ` L${f(c.x)},${f(c.y)}`; continue; }
+      d += ` L${f(c.x + (p.x - c.x) * rr / l1)},${f(c.y + (p.y - c.y) * rr / l1)}` +
+        ` Q${f(c.x)},${f(c.y)} ${f(c.x + (n.x - c.x) * rr / l2)},${f(c.y + (n.y - c.y) * rr / l2)}`;
+    }
+    const z = pts[pts.length - 1];
+    return d + ` L${f(z.x)},${f(z.y)}`;
+  }
+
+  // ------------------------------------------------------------------ draw
+  function draw(G) {
+    const { W, H, pos } = G;
+    window.__layout = G; // for checks from a test harness
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "map"); svg.setAttribute("width", W); svg.setAttribute("height", H);
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "group");
+    svg.setAttribute("aria-label", "Dependency map of the files"); svg.dataset.engine = G.engine;
+    const mk = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); (p || svg).appendChild(e); return e; };
+    const defs = mk("defs", {});
+    [["ah", "var(--edge)"], ["ah-on", "var(--focus)"]].forEach(([id, c]) => {
+      const m = mk("marker", { id, viewBox: "0 0 8 8", refX: 7.5, refY: 4, markerWidth: 7, markerHeight: 7, markerUnits: "userSpaceOnUse", orient: "auto" }, defs);
+      mk("path", { d: "M0,0 L8,4 L0,8 z", style: `fill:${c}` }, m);
+    });
+    G.boxes.forEach(b => {
+      mk("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 6, class: "lane" });
+      mk("text", { x: b.x + 10, y: b.y + 17, class: "lanelabel" }).textContent = label(b.g);
+    });
+    const eg = mk("g", {}), ng = mk("g", {});
+    const edgeEls = edges.map((e, i) => G.routes[i] ? mk("path", {
+      d: routeD(G.routes[i], 5), class: "edge" + (e.mutual ? " back" : "") + (e.show ? "" : " hidden"), "marker-end": "url(#ah)",
+    }, eg) : null);
+    const nodeEls = {};
+    const clip = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+    drawn.forEach(k => {
+      const f = files[k], P = pos[k], c = gcol[f.group];
+      const g = mk("g", { class: "node", tabindex: 0, role: "button", "aria-label": k }, ng);
+      mk("rect", { x: P.x, y: P.y, width: NW, height: NH, rx: 5, style: `fill:var(--${c}b);stroke:var(--${c})` }, g);
+      const t1 = mk("text", { x: P.x + 9, y: P.y + 17, style: `fill:var(--${c})` }, g); t1.textContent = clip(base(k), 21);
+      const t2 = mk("text", { x: P.x + 9, y: P.y + 33, class: "l2" }, g); t2.textContent = clip(f.label || `${f.lines} lines`, 28);
+      mk("title", {}, g).textContent = k + (f.label ? ` (${f.label})` : "");
+      nodeEls[k] = g;
+      g.addEventListener("click", ev => { ev.stopPropagation(); select(k); });
+      g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(k); } });
+    });
+    const wrap = $("#mapwrap"); wrap.innerHTML = ""; wrap.appendChild(svg);
+    // shrink a map that is only a little too wide rather than scroll it sideways
+    const cw = wrap.clientWidth;
+    if (W > cw && cw >= 0.75 * W) { svg.setAttribute("width", cw); svg.setAttribute("height", Math.round(H * cw / W)); }
+
+    // the bar under the map: widely used files (drawn without arrows), files that are not drawn
+    const lines = [];
+    const n1 = all.length - 1;
+    hubs.forEach(k => lines.push(`<span><button type="button" data-sel="${esc(k)}">${esc(short(k))}</button>: called from ${users[k].length} of the other ${n1} files, so drawn without arrows.</span>`));
+    if (quiet.length) lines.push(`<span>${quiet.map(k => `<button type="button" data-sel="${esc(k)}">${esc(short(k))}</button>`).join(", ")}: no functions and no links (documentation or package setup).</span>`);
+    if ((D.native || []).length) lines.push(`<span>Compiled code: ${D.native.map(esc).join(", ")}. It is reached through the R wrappers it exports.</span>`);
+    if (G.engine === "lanes") lines.push(`<span class="warn">The layout engine (ELK) could not run, so files sit in fixed lanes and some links may cross files.</span>`);
+    if (lines.length) { const u = document.createElement("div"); u.className = "util"; u.innerHTML = lines.join(""); wrap.appendChild(u); }
+    wrap.querySelectorAll(".util [data-sel]").forEach(b => b.addEventListener("click", ev => { ev.stopPropagation(); select(b.dataset.sel); }));
+
+    // ------------------------------------------------------------------ selection
+    const detail = $("#detail");
+    let sel = null;
+    const lst = ids => ids.length ? `<ul>${ids.slice().sort().map(i => `<li><button type="button" data-sel="${esc(i)}">${esc(short(i))}</button></li>`).join("")}</ul>` : `<span class="none">none</span>`;
+    const eachEdge = fn => edgeEls.forEach((p, i) => { if (p) fn(p, edges[i]); });
+    function extHtml(f) {
+      const ex = f.external || [];
+      if (!ex.length) return `<span class="none">none</span>`;
+      const pk = ex.filter(e => e[1] === "package"), bs = ex.filter(e => e[1] !== "package");
+      return `<ul>${pk.map(e => `<li>${esc(e[0])}</li>`).join("")}${bs.length ? `<li class="none">${esc(bs[0][1])}: ${bs.map(e => esc(e[0])).join(", ")}</li>` : ""}</ul>`;
+    }
+    function render() {
+      wrap.querySelectorAll(".util [data-sel]").forEach(b => b.classList.toggle("sel", b.dataset.sel === sel));
+      if (!sel) {
+        svg.classList.remove("dim");
+        Object.values(nodeEls).forEach(n => n.classList.remove("on", "sel"));
+        eachEdge((p, e) => { p.classList.remove("on"); p.classList.toggle("hidden", !e.show); p.setAttribute("marker-end", "url(#ah)"); });
+        detail.innerHTML = `<h2>Select a file</h2><p class="meta">Or press Tab to move between files, Enter to open one. ${drawn.length} files drawn, ${edges.length} links.</p>`;
+        return;
+      }
+      const f = files[sel], on = new Set([sel, ...deps[sel], ...users[sel]]);
+      svg.classList.add("dim");
+      Object.entries(nodeEls).forEach(([k, n]) => { n.classList.toggle("on", on.has(k)); n.classList.toggle("sel", k === sel); });
+      eachEdge((p, e) => {
+        const inv = e.a === sel || e.b === sel;
+        p.classList.toggle("on", inv); p.classList.toggle("hidden", !(e.show || inv));
+        p.setAttribute("marker-end", inv ? "url(#ah-on)" : "url(#ah)");
+        if (inv) eg.appendChild(p); // draw highlighted links on top
+      });
+      const MAXD = 80, ds = f.defs.slice(0, MAXD);
+      detail.innerHTML = `<div class="head"><h2>${esc(sel)}</h2><button type="button" class="copy" data-copy="${esc(sel)}" title="Copy the path">copy path</button></div>
+        <p class="meta">${esc(label(f.group))} · ${f.lines} lines${f.label ? ` · ${esc(f.label)}` : ""}</p>
+        ${f.summary ? `<p>${esc(f.summary)}${f.summary_source && f.summary_source !== "config" ? ` <span class="none">(from the ${esc(f.summary_source)})</span>` : ""}</p>` : `<p class="none">No description: add <code>summary</code> under <code>[files."${esc(sel)}"]</code> in the config, or a docstring or header comment to the file.</p>`}
+        <div class="cols">
+          <div><h3>Calls into</h3>${lst(deps[sel])}</div>
+          <div><h3>Used by</h3>${lst(users[sel])}</div>
+          <div><h3>Defines (${f.defs.length})</h3>${f.defs.length ? `<ul>${ds.map(d => `<li><button type="button" data-copy="${esc(sel + ":" + d.line)}" title="Copy ${esc(sel)}:${d.line}">${esc(d.name)}</button> <span class="none">:${d.line}</span></li>`).join("")}${f.defs.length > MAXD ? `<li class="none">… ${f.defs.length - MAXD} more</li>` : ""}</ul>` : `<span class="none">none</span>`}</div>
+          <div><h3>External dependencies</h3>${extHtml(f)}</div>
+        </div>`;
+      detail.querySelectorAll("[data-sel]").forEach(b => b.addEventListener("click", () => select(b.dataset.sel)));
+    }
+    function select(k) { sel = sel === k ? null : k; render(); }
+    window.__select = k => { sel = k; render(); }; // for checks from a test harness
+    svg.addEventListener("click", () => { sel = null; render(); });
+    render();
+  }
+
+  if (!all.length) { $("#mapwrap").innerHTML = `<p class="wait">No R or Python files were found.</p>`; return; }
+  const run = typeof ELK === "function" ? elkLayout() : Promise.reject(new Error("ELK is not loaded"));
+  run.catch(err => { if (window.console) console.warn("ELK layout failed; using lanes.", err); return laneLayout(); }).then(draw);
+})();
+</script>
+</body>
+</html>
