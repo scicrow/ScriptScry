@@ -4,6 +4,8 @@ Draws an interactive map of an R or Python project: which file uses which. You g
 that opens in any browser and works offline. Click a file to see what it does, what it calls,
 what calls it, and the functions it defines.
 
+![A file map of a small example project, with utils.py selected: the links to and from it are highlighted and its description, callers and functions are listed below the map](docs/example-map.png)
+
 The map is only as useful as its file descriptions. It is designed to be built by an AI agent
 (such as Claude Code), which reads each file and writes the descriptions for you. You can also do
 it by hand: the map works without descriptions, but you will have to write them yourself.
