@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
 /* Layout: header, typical-use strip and legend over the map; the file detail sits below it.
    Groups are full-width lanes; ELK routes the links around the files. */
@@ -19,8 +18,8 @@
   --g5: #be185d; --g5b: #f9e3ec;
   --g6: #4d7c0f; --g6b: #eaf3dc;
   --g7: #0369a1; --g7b: #e0f0f9;
-  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -205,7 +204,7 @@ const D = /*__DATA__*/null;
 
   // ------------------------------------------------------------------ layout
   // As in the original map, each group is a full-width lane and files sit in columns by
-  // dependency depth (dependencies on the left). As in Flash-P's network view (flashp-graph.js),
+  // dependency depth (dependencies on the left). As in Flash-P's network view,
   // ELK's layered algorithm then routes the links orthogonally: each link gets its own port on a
   // file's face and its own track, and goes around files instead of through them. ELK runs in its
   // interactive mode, which keeps the columns and the top-to-bottom order of the lane layout and

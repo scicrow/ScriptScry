@@ -1,89 +1,91 @@
 # File map
 
-An interactive map of which files in an R or Python project use which. One self-contained HTML
-page: files sit in lanes by group and in columns by dependency depth (dependencies on the left),
-and selecting a file shows what it does, what it calls, what uses it and what it defines.
+Draws an interactive map of an R or Python project: which file uses which. You get one HTML page
+that opens in any browser and works offline. Click a file to see what it does, what it calls,
+what calls it, and the functions it defines.
 
-Python 3.11+ only, no packages to install. The layout engine, ELK (elkjs 0.11.1, EPL-2.0), is
-vendored in `vendor/` and inlined into each page, so the page works offline.
+The map is only as useful as its file descriptions. It is designed to be built by an AI agent
+(such as Claude Code), which reads each file and writes the descriptions for you. You can also do
+it by hand: the map works without descriptions, but you will have to write them yourself.
+
+## Install
+
+You need Python 3.11 or newer. There is nothing to install: download or clone this repository
+and run `file_map.py`. Tested on macOS.
 
 ## Use
 
 ```sh
-python3 file_map.py /path/to/repo --open                    # writes ./file_map.html
-python3 file_map.py /path/to/repo --config map.toml --open  # writes file_map.html next to map.toml
-python3 file_map.py /path/to/repo --out somewhere/map.html
+python3 file_map.py /path/to/your/project --open
 ```
 
-Rebuild after the code changes. The optional config (see `map.example.toml`) adds a project name,
-a "typical use" strip, lane names and order, and for each file a short label, a description and
-its lane. Config entries for files that no longer exist are reported as warnings.
+This writes `file_map.html` in the current folder and opens it. Run it again after your code
+changes. Options:
+
+| Option | What it does |
+|---|---|
+| `--config map.toml` | Adds names, descriptions and lane order (see below). The page is written next to the config. |
+| `--out page.html` | Where to write the page. |
+| `--list` | Prints every file with its lane and description instead of writing a page. |
+| `--open` | Opens the page in your browser. |
 
 ## Descriptions
 
-Each file's description is the `summary` in the config if there is one, else the file's own:
-a Python module docstring, else the comment block at the top of the file (R or Python), else for
-R the roxygen title of the first documented object. The page says where each one came from, and
-the build lists the files that have none. The second line of each box is the config's `label`,
-else the file's exported R functions, else its line count.
+For each file the tool uses the first of these that exists:
 
-## Use with agents
+1. A `summary` you wrote for that file in the config.
+2. The file's own description: a Python module docstring, the comment block at the top of the
+   file, or (R only) the title of its first documented function.
 
-`skill/SKILL.md` is a Claude Code skill: how to build the map and how to write descriptions
-(keep good docstrings, write the missing or thin ones into the config after reading the file).
-Make it available to agents by linking it into a skills folder:
+Files with none are listed when you run the tool. The second line on each file's box is its
+exported functions (R) or its line count.
+
+### With an agent
+
+`skill/SKILL.md` tells an agent how to build the map and write good descriptions: keep the ones
+that are already good, read the whole file before writing a missing or thin one, and put them in
+the config. To use it with Claude Code, link the folder into your skills folder:
 
 ```sh
-ln -s "$PWD/skill" ~/.claude/skills/file-map            # for every project
-ln -s "$PWD/skill" /path/to/project/.claude/skills/file-map   # for one project
+ln -s "$PWD/skill" ~/.claude/skills/file-map
 ```
 
-## How files and links are found
+Then ask for "a file map of this project". Other agents can follow `skill/SKILL.md` as plain
+instructions.
 
-- **R**: for an R package, the files in `R/`. A file *uses* another when it calls a function
-  defined there. Names defined in more than one file are ignored. Comments and strings are
-  skipped, so error-message text is not mistaken for a call.
-- **Python**: every `.py` file outside tests, docs and virtual environments. A file uses another
-  when it imports from it (absolute or relative imports).
-- Override with `include`, `exclude` and `languages` in the config.
-- **Groups** (the lanes) are R filename prefixes shared by two or more files (`fit-`, `data-` …),
-  or Python package directories; set `group` for a file in the config to move it.
-- **Widely used files**, which most other files call (such as error helpers), are listed in the
-  bar under the map and drawn without arrows. So are files with no functions and no links
-  (documentation, package setup). In an R package with compiled code, `RcppExports.R` stands for
-  the C++ in `src/`.
-- **External packages** are not drawn; they are listed in each file's details.
+### By hand
 
-## Layout and edge routing
+Copy `map.example.toml`, then add a `summary` for each file that needs one. Everything in it is
+optional:
 
-The lanes follow the original BLUPGA file map. The edge routing follows Flash-P's network view
-(`Agent/shared/visual/flashp-graph.js`): ELK's layered algorithm routes the links orthogonally,
-giving each link its own port on a file's face and its own track, so links go around files, not
-through them. ELK runs in interactive mode, so it keeps the lane layout's columns and
-top-to-bottom order. Lanes are then pushed apart where ELK packed them together, with the links
-adjusted to match.
+```toml
+name = "MyTool"
+flow = ["read_data()", "fit()", "predict()"]   # a "typical use" strip above the map
 
-The default view is the skeleton: an arrow is left out when the same dependency already runs
-through another file. The other links appear when you select a file. They are routed separately
-along tracks clear of every file, so selecting a file never moves the layout. Links between files
-that use each other are dashed.
+[groups]                                       # lane names, in the order drawn
+data = "Data in"
+fit = "Model fitting"
 
-If ELK cannot run, the map falls back to fixed lanes with fanned link ends, and says so. Some
-links may then cross files.
+[files."R/fit-engine.R"]
+label = "per-training-set state"               # second line on the file's box
+summary = "Fits one training set. Effects use training rows only."
+group = "fit"                                  # move the file to another lane
+```
 
-## Limitations
+## How it works
 
-- Links come from reading the code, not running it. R functions passed by name (`lapply(x, f)`)
-  and Python attribute calls on objects are not followed.
-- In tightly coupled Python packages, where many modules import each other, links inside such
-  cycles are hidden until you select a file.
+- **R:** a file uses another when it calls a function defined there. **Python:** when it imports
+  from it. Links come from reading the code, not running it, so functions passed by name
+  (`lapply(x, f)`) and Python method calls on objects are not followed.
+- **Lanes** group files by R filename prefix (`fit-`, `data-`) or Python package folder.
+- The map shows the main links: an arrow is left out when the same dependency already runs
+  through another file. Select a file to see all of its links.
+- Files that most others call (such as error helpers) are listed under the map, not drawn.
+- Layout and link routing use [ELK](https://github.com/kieler/elkjs), kept in `vendor/` and
+  inlined into each page. If it cannot run, the map falls back to plain lanes, where some links
+  may cross files.
 
-## Files
+## Licence
 
-| File | Purpose |
-|---|---|
-| `file_map.py` | The command: finds files and links, writes the page |
-| `template.html` | The page; `file_map.py` fills in the data |
-| `map.example.toml` | Example of the optional config |
-| `skill/SKILL.md` | Instructions for agents: building the map and writing descriptions |
-| `vendor/elk.bundled.js` | ELK layout engine (elkjs 0.11.1), inlined into each page; licence in `vendor/elkjs-LICENSE.md` |
+MIT, see `LICENSE`. Pages this tool writes contain ELK, which has its own licence (EPL-2.0, see
+`vendor/elkjs-LICENSE.md`).
