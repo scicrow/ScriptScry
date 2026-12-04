@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Interactive file map of an R or Python project: which files use which.
+"""ScriptScry: an interactive file map of an R or Python project, showing which files use which.
 
-    python3 file_map.py <repo> [--config map.toml] [--out file_map.html] [--open] [--list]
+    python3 scriptscry.py <repo> [--config map.toml] [--out scriptscry.html] [--open] [--list]
 
 R: a file uses another when it calls a function defined there. Python: when it imports from it.
 The page is one self-contained HTML file; ELK (vendored in vendor/) lays out the files and
@@ -403,9 +403,19 @@ def export_label(exports: list[str]) -> str:
     return ", ".join(gens[:3]) + (" …" if len(gens) > 3 else "") + " methods"
 
 
+def load_config(config: Path) -> dict:
+    """Read the TOML config, exiting with a one-line message if it is missing or malformed."""
+    if not config.is_file():
+        sys.exit(f"config file not found: {config}")
+    try:
+        return tomllib.loads(config.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        sys.exit(f"{config} is not valid TOML: {e}")
+
+
 def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = False,
           list_only: bool = False) -> Path | None:
-    cfg = tomllib.loads(config.read_text(encoding="utf-8")) if config else {}
+    cfg = load_config(config) if config else {}
     root = repo.expanduser().resolve()
     if not root.is_dir():
         sys.exit(f"not a directory: {root}")
@@ -445,7 +455,7 @@ def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = 
             warnings.append(f'files."{k}" in the config is not in the source tree (renamed or deleted?)')
 
     data = {
-        "name": cfg.get("name", root.name), "root": str(root),
+        "name": cfg.get("name", root.name), "root": root.name,  # folder name only: no local path in shared pages
         "generated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "flow": cfg.get("flow", []), "groups": cfg.get("groups", {}),
         "native": [p.as_posix() for p in native],
@@ -468,8 +478,12 @@ def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = 
     html = html.replace("/*__DATA__*/null", blob)
     html = html.replace("<script>/*__ELK__*/</script>",
                         "<script>" + ELK_JS.read_text(encoding="utf-8").replace("</script", "<\\/script") + "</script>", 1)
-    out = out or ((config.parent if config else Path.cwd()) / "file_map.html")
-    out.write_text(html, encoding="utf-8")
+    out = out or ((config.parent if config else Path.cwd()) / "scriptscry.html")
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(html, encoding="utf-8")
+    except OSError as e:
+        sys.exit(f"could not write {out}: {e.strerror or e}")
     print(f"Wrote {out}  ({len(nodes)} files, {len(edges)} links, {len(warnings)} warnings)")
     print("  descriptions: " + (", ".join(f"{v} from {k}" for k, v in sorted(sources.items())) or "none")
           + f", {len(missing)} missing")
@@ -486,7 +500,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repo", type=Path, help="the project to map")
     ap.add_argument("--config", type=Path, help="optional TOML with names, groups and descriptions")
-    ap.add_argument("--out", type=Path, help="output page (default: file_map.html next to the config, "
+    ap.add_argument("--out", type=Path, help="output page (default: scriptscry.html next to the config, "
                                               "else in the current directory)")
     ap.add_argument("--open", action="store_true", help="open the page in a browser")
     ap.add_argument("--list", action="store_true",

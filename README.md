@@ -1,8 +1,8 @@
-# File map
+# ScriptScry
 
-Draws an interactive map of an R or Python project: which file uses which. You get one HTML page
-that opens in any browser and works offline. Click a file to see what it does, what it calls,
-what calls it, and the functions it defines.
+ScriptScry draws an interactive file map of an R or Python project: which file uses which.
+You get one HTML page that opens in any browser and works offline. Click a file to see what it
+does, what it calls, what calls it, and the functions it defines.
 
 ![A file map of a small example project, with utils.py selected: the links to and from it are highlighted and its description, callers and functions are listed below the map](docs/example-map.png)
 
@@ -13,15 +13,15 @@ it by hand: the map works without descriptions, but you will have to write them 
 ## Install
 
 You need Python 3.11 or newer. There is nothing to install: download or clone this repository
-and run `file_map.py`. Tested on macOS.
+and run `scriptscry.py`. Tested on macOS.
 
 ## Use
 
 ```sh
-python3 file_map.py /path/to/your/project --open
+python3 scriptscry.py /path/to/your/project --open
 ```
 
-This writes `file_map.html` in the current folder and opens it. Run it again after your code
+This writes `scriptscry.html` in the current folder and opens it. Run it again after your code
 changes. Options:
 
 | Option | What it does |
@@ -49,7 +49,7 @@ that are already good, read the whole file before writing a missing or thin one,
 the config. To use it with Claude Code, link the folder into your skills folder:
 
 ```sh
-ln -s "$PWD/skill" ~/.claude/skills/file-map
+ln -s "$PWD/skill" ~/.claude/skills/scriptscry
 ```
 
 Then ask for "a file map of this project". Other agents can follow `skill/SKILL.md` as plain
