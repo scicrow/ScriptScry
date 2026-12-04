@@ -1,5 +1,5 @@
-# Optional config for file_map.py. Every entry is optional; the map works without this file.
-#     python3 file_map.py <repo> --config map.toml --open
+# Optional config for scriptscry.py. Every entry is optional; the map works without this file.
+#     python3 scriptscry.py <repo> --config map.toml --open
 
 name = "MyTool"                       # page title (default: the folder name)
 

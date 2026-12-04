@@ -1,23 +1,23 @@
 ---
-name: file-map
+name: scriptscry
 description: Build or update an interactive file map (which files use which) of an R or Python project, and write the per-file descriptions it shows. Use when the user asks for a file map, script map, dependency map or architecture overview of a codebase, or to refresh or describe the files on an existing map.
 ---
 
-# File map
+# ScriptScry
 
-`file_map.py` writes one self-contained HTML page showing which files of an R or Python project
-use which. Files sit in lanes by group and in columns by dependency depth. Selecting a file shows
+ScriptScry (`scriptscry.py`) writes one self-contained HTML page showing which files of an R or
+Python project use which. Files sit in lanes by group and in columns by dependency depth. Selecting a file shows
 its description, what it calls, what uses it, what it defines and its external packages.
 
-The tool is the folder that contains this `skill/` folder: `file_map.py` is at `../file_map.py`
+The tool is the folder that contains this `skill/` folder: `scriptscry.py` is at `../scriptscry.py`
 relative to this file (resolve the symlink if the skill was linked into `~/.claude/skills`).
 Python 3.11+, standard library only. Read the tool's `README.md` once if you need more detail.
 
 ## Build a map
 
 ```sh
-python3 <tool>/file_map.py <repo> --config <map.toml> --out <map.html> [--open]
-python3 <tool>/file_map.py <repo> [--config <map.toml>] --list     # no page: print every file's lane, label, description and its source
+python3 <tool>/scriptscry.py <repo> --config <map.toml> --out <map.html> [--open]
+python3 <tool>/scriptscry.py <repo> [--config <map.toml>] --list     # no page: print every file's lane, label, description and its source
 ```
 
 Add `--open` only when the user wants to look at the page.
@@ -58,8 +58,8 @@ Prefer the code's own words, and write only what is missing or not good enough.
    is too thin to be useful, is a roxygen title of one function that does not cover the whole
    file, is generated boilerplate, or no longer matches the code. The test for "too thin": would
    a reader learn anything beyond the file name and the project's own vocabulary? "Accuracy
-   metrics." and "S3 methods for the result objects." fail it; "Pearson accuracy of GEBVs
-   against a target, and the bias slope" passes. When unsure, keep the code's description if
+   metrics." and "S3 methods for the result objects." fail it; "Pearson correlation and RMSE
+   of predictions against held-out observations" passes. When unsure, keep the code's description if
    it is accurate, and add what is missing in the config.
 4. To write one, **read the whole file**, not only its function names, and the files it calls
    where its role depends on them. Then write 1 to 3 plain sentences:
@@ -71,7 +71,7 @@ Prefer the code's own words, and write only what is missing or not good enough.
    and then what it documents. Describe only what the code does. Do not guess; if something is unclear, say so in the
    description or ask the user. Do not restate the file name or list every function (the page
    already lists them).
-5. Add a short `label` (2 to 5 words, or the main function, such as `blupga_data()`) only where
+5. Add a short `label` (2 to 5 words, or the main function, such as `read_data()`) only where
    the automatic one is unhelpful.
 6. Name the lanes under `[groups]` (the key is the group id, the value the name shown on the
    page), in the order a reader should take them, usually data in, core logic, then results.
@@ -98,12 +98,12 @@ fit = "Model fitting"
 
 [files."R/fit-engine.R"]
 label = "per-training-set state"
-summary = "For one training set, estimates GBLUP, back-solves SNP effects from the training rows only and picks the S-kernel SNPs. Leakage between folds would show up here."
+summary = "Fits the model to one training fold and returns its coefficients. Uses training rows only, so leakage between folds would show up here."
 group = "fit"
 ```
 
 Optional `include`, `exclude` and `languages` at the top level change which files are mapped.
-`map.example.toml` next to `file_map.py` has the full list.
+`map.example.toml` next to `scriptscry.py` has the full list.
 
 ## Afterwards
 
