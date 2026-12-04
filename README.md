@@ -30,6 +30,7 @@ changes. Options:
 | `--out page.html` | Where to write the page. |
 | `--list` | Prints every file with its lane and description instead of writing a page. |
 | `--open` | Opens the page in your browser. |
+| `--version` | Prints the version of ScriptScry. |
 
 ## Descriptions
 

@@ -24,6 +24,8 @@ import webbrowser
 from collections import defaultdict
 from pathlib import Path
 
+__version__ = "0.1.0"
+
 HERE = Path(__file__).resolve().parent
 TEMPLATE_HTML = HERE / "template.html"
 ELK_JS = HERE / "vendor" / "elk.bundled.js"  # ELK (elkjs 0.11.1, EPL-2.0), inlined into each page
@@ -498,6 +500,7 @@ def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"ScriptScry {__version__}")
     ap.add_argument("repo", type=Path, help="the project to map")
     ap.add_argument("--config", type=Path, help="optional TOML with names, groups and descriptions")
     ap.add_argument("--out", type=Path, help="output page (default: scriptscry.html next to the config, "
