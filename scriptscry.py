@@ -86,8 +86,8 @@ R_LIB = re.compile(r"\b(?:library|require|requireNamespace|loadNamespace)\s*\(\s
 R_IMPORT = re.compile(r"^\s*#'\s*@import(?:From)?\s+([A-Za-z][A-Za-z0-9.]*)", re.M)
 
 
-def r_strip(src: str) -> str:
-    """Blank out comments and string contents, keeping line structure."""
+def r_strip(src: str, keep_strings: bool = False) -> str:
+    """Blank out comments (and string contents unless keep_strings=True), keeping line structure."""
     out, i, n = [], 0, len(src)
     while i < n:
         c = src[i]
@@ -101,12 +101,87 @@ def r_strip(src: str) -> str:
             while j < n and src[j] != c:
                 j += 2 if src[j] == "\\" else 1
             seg = src[i:j + 1]
-            out.append(c + re.sub(r"[^\n]", " ", seg[1:-1]) + c if len(seg) >= 2 else seg)
+            if keep_strings:
+                out.append(seg)
+            else:
+                out.append(c + re.sub(r"[^\n]", " ", seg[1:-1]) + c if len(seg) >= 2 else seg)
             i = j + 1
         else:
             out.append(c)
             i += 1
     return "".join(out)
+
+
+IO_EXT_RE = re.compile(
+    r"(?i)[A-Za-z0-9_.*{}$<>%-]\.(csv|tsv|txt|vcf|bed|bim|fam|gds|rds|rdata|rda|json|jsonl|xlsx|xls|"
+    r"parquet|feather|npz|npy|h5|hdf5|pkl|pickle|bin|i8|pbs|sh|slurm|det|assoc|png|pdf|svg)"
+    r"(\.gz|\.bz2|\.xz|\.zst)?$"
+)
+PATH_SEG_RE = re.compile(r"^[A-Za-z0-9_.*{}$<>%-]+$")
+SCRIPT_EXT_RE = re.compile(r"(?i)^[^*?{}\s]+\.(?:R|py)$")
+STR_LIT_RE = re.compile(r"""(["'])((?:\\.|(?!\1)[^\\\n])*)\1""")
+
+
+def is_path_hint(s: str) -> bool:
+    """True when a code string literal looks like a data/output file name or multi-segment path."""
+    t = s.strip()
+    if "\n" in t or len(t) < 3 or len(t) > 140 or "://" in t or t.startswith(("#!", "--")):
+        return False
+    if t.startswith(("text/", "application/", "image/", "multipart/")):
+        return False
+    if IO_EXT_RE.search(t):
+        return not t.endswith((".R", ".r", ".py"))
+    if "/" in t and " " not in t:
+        parts = [p for p in t.strip("/").split("/") if p and p not in (".", "..")]
+        if len(parts) >= 2 and all(PATH_SEG_RE.match(p) for p in parts):
+            return not t.endswith((".R", ".r", ".py"))
+    return False
+
+
+def _call_spans(code: str, names: tuple[str, ...]) -> list[str]:
+    """Extract balanced parenthesised argument spans for calls to any function in `names`."""
+    pat = re.compile(r"\b(?:" + "|".join(map(re.escape, names)) + r")\s*\(")
+    spans = []
+    for m in pat.finditer(code):
+        i, n, depth = m.end(), len(code), 1
+        while i < n and depth > 0:
+            c = code[i]
+            if c in "\"'":
+                i += 1
+                while i < n and code[i] != c:
+                    i += 2 if code[i] == "\\" else 1
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+            i += 1
+        spans.append(code[m.end(): max(m.end(), i - 1)])
+    return spans
+
+
+def _extract_r_script_refs(span: str) -> set[str]:
+    """Pull .R/.py script paths out of an R expression (handling file.path(..., 'dir', 'f.R'))."""
+    refs = set()
+    for fp in _call_spans(span, ("file.path",)):
+        lits = [m.group(2) for m in STR_LIT_RE.finditer(fp)]
+        if lits and SCRIPT_EXT_RE.match(lits[-1]):
+            tail = [lits[-1]]
+            for prev in reversed(lits[:-1]):
+                if prev and "/" not in prev and PATH_SEG_RE.match(prev):
+                    tail.insert(0, prev)
+                else:
+                    break
+            refs.add("/".join(tail))
+    for m in STR_LIT_RE.finditer(span):
+        val = m.group(2).strip()
+        if SCRIPT_EXT_RE.match(val):
+            refs.add(val)
+        else:
+            for tok in val.split():
+                tok = tok.strip("\"'")
+                if SCRIPT_EXT_RE.match(tok):
+                    refs.add(tok)
+    return refs
 
 
 def first_paragraph(lines: list[str], limit: int = 600) -> str:
@@ -176,11 +251,36 @@ def parse_r(text: str, own_pkg: str | None):
     clean = r_strip(text)
     defs = [{"name": m.group(1).strip("`"), "line": ln}
             for ln, line in enumerate(clean.split("\n"), 1) if (m := R_DEF.match(line))]
-    code = re.sub(r"(?m)#.*$", "", text)  # keep strings: library("x") needs them
+    code = r_strip(text, keep_strings=True)  # comments blanked, string literals preserved
     pkgs = set(R_NS.findall(clean)) | set(R_LIB.findall(code)) | set(R_IMPORT.findall(text))
     pkgs.discard(own_pkg or "")
     external = sorted([p, "base R" if p in R_BASE_PKGS else "package"] for p in pkgs)
-    return defs, set(IDENT_CALL.findall(clean)), external
+    active = bool(defs) or bool(re.sub(r"\bNULL\b|\s+|;", "", clean).strip("\"'"))
+
+    # Script links via source(...) and system()/system2(...)
+    script_refs = set()
+    src_spans = _call_spans(code, ("source",))
+    for sp in src_spans:
+        script_refs |= _extract_r_script_refs(sp)
+        if m := re.match(r"^\s*([A-Za-z.][A-Za-z0-9._]*)\s*(?:,|$)", sp):
+            var = m.group(1)
+            for am in re.finditer(rf"(?m)^\s*{re.escape(var)}\s*(?:<-|=)\s*(.+)$", code):
+                # include up to 4 continuation lines for multi-line file.path(...)
+                start = am.start(1)
+                chunk = "\n".join(code[start:].splitlines()[:5])
+                script_refs |= _extract_r_script_refs(chunk)
+    for sp in _call_spans(code, ("system", "system2")):
+        script_refs |= _extract_r_script_refs(sp)
+
+    # Code-only file/path literals for --list (comments already stripped)
+    seen_io, io_hints = set(), []
+    for ln, line in enumerate(code.split("\n"), 1):
+        for m in STR_LIT_RE.finditer(line):
+            val = m.group(2).strip()
+            if val not in seen_io and is_path_hint(val):
+                seen_io.add(val)
+                io_hints.append((ln, val))
+    return defs, set(IDENT_CALL.findall(clean)), external, active, script_refs, io_hints
 
 
 # ---------------------------------------------------------------------------- Python parsing
@@ -208,11 +308,136 @@ def py_module_names(root: Path, rel: Path) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def _docstring_nodes(tree: ast.AST) -> set[int]:
+    """IDs of ast.Constant nodes that sit in module/class/function docstring position."""
+    ids = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
+                    and isinstance(first.value.value, str)):
+                ids.add(id(first.value))
+    return ids
+
+
+def _fstr_text(node: ast.JoinedStr) -> str:
+    parts = []
+    for v in node.values:
+        if isinstance(v, ast.Constant) and isinstance(v.value, str):
+            parts.append(v.value)
+        elif isinstance(v, ast.FormattedValue):
+            if isinstance(v.value, ast.Name):
+                parts.append("{" + v.value.id + "}")
+            elif isinstance(v.value, ast.Attribute) and isinstance(v.value.value, ast.Name):
+                parts.append(f"{{{v.value.value.id}.{v.value.attr}}}")
+            else:
+                parts.append("{*}")
+    return "".join(parts)
+
+
+def _join_tail_strings(expr: ast.AST) -> str | None:
+    """Trailing joined literal path from os.path.join(..., 'r', 'x.R') or Path(...) / 'r' / 'x.R'."""
+    if isinstance(expr, ast.Call):
+        fn = expr.func
+        is_join = (isinstance(fn, ast.Attribute) and fn.attr == "join") or (
+            isinstance(fn, ast.Name) and fn.id == "join")
+        if is_join and expr.args:
+            tail = []
+            for a in reversed(expr.args):
+                if isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value:
+                    tail.insert(0, a.value.strip("/"))
+                else:
+                    break
+            if tail:
+                return "/".join(tail)
+    elif isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+        segs = []
+        cur = expr
+        while isinstance(cur, ast.BinOp) and isinstance(cur.op, ast.Div):
+            if isinstance(cur.right, ast.Constant) and isinstance(cur.right.value, str):
+                segs.insert(0, cur.right.value.strip("/"))
+                cur = cur.left
+            else:
+                break
+        if isinstance(cur, ast.Constant) and isinstance(cur.value, str):
+            segs.insert(0, cur.value.strip("/"))
+        if segs:
+            return "/".join(segs)
+    return None
+
+
+def _py_subprocess_refs(tree: ast.Module) -> tuple[set[str], set[str]]:
+    """Return (script_path_refs, dotted_module_refs) when the module spawns subprocesses."""
+    uses_subproc = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name == "subprocess" for a in node.names):
+            uses_subproc = True
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            uses_subproc = True
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if (isinstance(node.func.value, ast.Name) and node.func.value.id == "os"
+                    and node.func.attr in ("system", "popen", "execl", "execle", "execlp", "execv", "execve", "execvp")):
+                uses_subproc = True
+    if not uses_subproc:
+        return set(), set()
+
+    roots = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            roots.append(node.value)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            roots.append(node.value)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if isinstance(node.func.value, ast.Name) and node.func.value.id in ("subprocess", "os"):
+                roots.extend(node.args)
+
+    script_refs, mod_refs = set(), set()
+    for r in roots:
+        for sub in ast.walk(r):
+            if joined := _join_tail_strings(sub):
+                if SCRIPT_EXT_RE.match(joined):
+                    script_refs.add(joined)
+            if isinstance(sub, (ast.List, ast.Tuple)):
+                elts = sub.elts
+                for idx, e in enumerate(elts):
+                    if (isinstance(e, ast.Constant) and e.value == "-m" and idx + 1 < len(elts)
+                            and isinstance(elts[idx + 1], ast.Constant) and isinstance(elts[idx + 1].value, str)):
+                        mod_refs.add(elts[idx + 1].value.strip())
+            elif isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                val = sub.value.strip()
+                if SCRIPT_EXT_RE.match(val):
+                    script_refs.add(val)
+                else:
+                    for m in re.finditer(r"(?:^|\s)-m\s+([A-Za-z_][A-Za-z0-9_.]*)", val):
+                        mod_refs.add(m.group(1))
+                    for tok in val.split():
+                        tok = tok.strip("\"'")
+                        if SCRIPT_EXT_RE.match(tok):
+                            script_refs.add(tok)
+    return script_refs, mod_refs
+
+
+def _py_is_active(tree: ast.Module, defs: list, doc_ids: set[int]) -> bool:
+    if defs:
+        return True
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.Pass, ast.Import, ast.ImportFrom)):
+            continue
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and id(stmt.value) in doc_ids:
+            continue
+        if isinstance(stmt, ast.Assign) and all(
+            isinstance(t, ast.Name) and t.id in ("__all__", "__version__", "__author__") for t in stmt.targets
+        ):
+            continue
+        return True
+    return False
+
+
 def parse_py(text: str, modname: str, is_pkg: bool):
     try:
         tree = ast.parse(text)
     except SyntaxError as e:
-        return [], set(), set(), f"Python syntax error at line {e.lineno}: {e.msg}", None
+        return [], set(), set(), f"Python syntax error at line {e.lineno}: {e.msg}", None, True, set(), set(), []
     defs = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -241,13 +466,47 @@ def parse_py(text: str, modname: str, is_pkg: bool):
     ds = ast.get_docstring(tree)
     head = first_paragraph(ds.splitlines()) if ds else header_comment(text)
     doc = {"text": head, "source": "module docstring" if ds else "header comment"} if head else None
-    return defs, imports, absolute, None, doc
+
+    doc_ids = _docstring_nodes(tree)
+    active = _py_is_active(tree, defs, doc_ids)
+    script_refs, mod_refs = _py_subprocess_refs(tree)
+
+    fstr_children = {id(c) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for c in ast.walk(n) if c is not n}
+    cands = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.JoinedStr):
+            cands.append((getattr(n, "lineno", 0), _fstr_text(n)))
+        elif (isinstance(n, ast.Constant) and isinstance(n.value, str)
+              and id(n) not in doc_ids and id(n) not in fstr_children):
+            cands.append((getattr(n, "lineno", 0), n.value.strip()))
+    cands.sort(key=lambda x: x[0])
+    seen_io, io_hints = set(), []
+    for ln, val in cands:
+        if val not in seen_io and is_path_hint(val):
+            seen_io.add(val)
+            io_hints.append((ln, val))
+    return defs, imports, absolute, None, doc, active, script_refs, mod_refs, io_hints
 
 
 # ---------------------------------------------------------------------------- graph
 
 def count_lines(text: str) -> int:
     return text.count("\n") + (0 if text.endswith("\n") or not text else 1)
+
+
+def resolve_script_ref(ref: str, caller: str, known: set[str]) -> str | None:
+    """Resolve a relative or suffix script path referenced via source() or subprocess to a repo file."""
+    s = ref.strip().strip("\"'")
+    if not s or any(ch in s for ch in ("*", "?", "{", "}", "%")):
+        return None
+    norm = Path(s).as_posix().lstrip("./")
+    if norm in known:
+        return norm
+    rel = Path(os.path.normpath((Path(caller).parent / norm).as_posix())).as_posix()
+    if rel in known:
+        return rel
+    matches = [k for k in known if k.endswith("/" + norm)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def build_graph(root: Path, files: list[Path]):
@@ -260,11 +519,14 @@ def build_graph(root: Path, files: list[Path]):
         key = p.as_posix()
         node = {"id": key, "lang": "python" if p.suffix == ".py" else "r", "lines": count_lines(text)}
         if node["lang"] == "r":
-            node["defs"], node["_calls"], node["external"] = parse_r(text, own_pkg)
+            (node["defs"], node["_calls"], node["external"],
+             node["active"], node["_script_refs"], node["io_hints"]) = parse_r(text, own_pkg)
             node["doc"], node["exports"] = r_doc(text)
+            node["_mod_refs"] = set()
         else:
             mods = py_module_names(root, p)
-            node["defs"], node["_imports"], node["_absolute"], err, node["doc"] = parse_py(
+            (node["defs"], node["_imports"], node["_absolute"], err, node["doc"],
+             node["active"], node["_script_refs"], node["_mod_refs"], node["io_hints"]) = parse_py(
                 text, mods[0] if mods else p.stem, p.name == "__init__.py")
             node["exports"] = []
             if err:
@@ -282,8 +544,16 @@ def build_graph(root: Path, files: list[Path]):
     for name in dup:
         owner.pop(name, None)
     local_top = {name.split(".")[0] for name in py_mods} | {root.name}
+    known_keys = set(nodes)
     edges = set()
     for k, n in nodes.items():
+        for ref in n.pop("_script_refs", ()):
+            if (target := resolve_script_ref(ref, k, known_keys)) and target != k:
+                edges.add((target, k))
+        for mod in n.pop("_mod_refs", ()):
+            target = py_mods.get(f"{mod}.__main__") or py_mods.get(mod)
+            if target and target != k:
+                edges.add((target, k))
         if n["lang"] == "r":
             edges |= {(o, k) for c in n.pop("_calls") if (o := owner.get(c)) and o != k}
             continue
@@ -530,6 +800,7 @@ def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = 
             missing.append(k)
         doc_hints[k] = doc_review_hints(n) if source != "config" else []
         files[k] = {"id": k, "lang": n["lang"], "lines": n["lines"], "defs": n["defs"],
+                    "active": n.get("active", True),
                     "col": col[k], "group": group[k], "hub": k in hubs, "label": label,
                     "summary": summary, "summary_source": source, "external": n.get("external", []),
                     "reads": reads.get(k, []), "writes": writes.get(k, [])}
@@ -571,6 +842,12 @@ def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = 
             raw_doc = nodes[k].get("doc")
             if f["summary_source"] == "config" and raw_doc:
                 print(f"    code ({raw_doc['source']}): {raw_doc['text']}")
+            hints = nodes[k].get("io_hints") or []
+            if hints:
+                MAX_H = 12
+                shown = ", ".join(f'L{ln} "{val}"' for ln, val in hints[:MAX_H])
+                more = f" (+{len(hints) - MAX_H} more)" if len(hints) > MAX_H else ""
+                print(f"    code paths: {shown}{more}")
             for r in f["reads"]:
                 src = f"from {', '.join(r['from'])}" if r["from"] else "external input"
                 det = f" — {r['detail']}" if r["detail"] else ""

@@ -89,9 +89,11 @@ detail = "RData: pheno (1,240 x 8 data.frame), G_inv (1,240 x 1,240 matrix)"
 
 ## How it works
 
-- **Code links:** in **R**, a file uses another when it calls a function defined there; in
-  **Python**, when it imports from it. Static parsing does not execute code, so functions passed by
-  name (`lapply(x, f)`) and Python method calls on objects are not followed.
+- **Code links:** in **R**, a file uses another when it calls a function defined there, `source()`s
+  it, or invokes it via `system()`; in **Python**, when it imports from it or runs it via
+  `subprocess` (including `Rscript` helpers and `python -m` modules). Static parsing does not
+  execute code, so functions passed by name (`lapply(x, f)`) and Python method calls on objects are
+  not followed.
 - **Data-flow links:** `[data."..."]` entries in the config draw ported orange dash-dot arrows from
   the script that writes an output file to the scripts that read it, and list each file's inputs,
   outputs and inspected schemas in the detail panel.

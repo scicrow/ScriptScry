@@ -36,21 +36,24 @@ python3 <tool>/scriptscry.py <repo> [--config <map.toml>] --list     # no page: 
 
 Add `--open` only when the user wants to look at the page in their browser.
 
-- Without `--config`, `scriptscry.py` maps only static code links (R function calls, Python imports)
-  and raw docstrings. Your job as the agent is to supply what static parsing cannot: **how data
-  flows between scripts through files** and **clear plain-language summaries** in `map.toml`.
+- Without `--config`, `scriptscry.py` maps static code links (R function calls and `source()`,
+  Python imports and `subprocess` script/`-m` invocations) and raw docstrings. Your job as the agent
+  is to supply what static parsing cannot: **how data flows between scripts through files** and
+  **clear plain-language summaries** in `map.toml`.
 - Put `map.toml` and the HTML page in a dedicated notes/docs location outside the pipeline code (or
   where the user asks), never inside the tool's own folder. Ask the user if there is no obvious
   place. With `--config` and no `--out`, the HTML page is written next to the config.
-- The build prints description sources, missing descriptions, `[review: ...]` hints on weak code
-  docstrings (with `--list`), data-link counts, and config warnings. Fix any warnings and rebuild.
+- `--list` prints every file's description source, `[review: ...]` hints on weak code docstrings,
+  comment-free `code paths:` literals extracted from executable lines, data-link counts, and config
+  warnings. Use `code paths:` as a starting index, read the code around those lines to verify, and
+  fix any warnings before finishing.
 
 ## 1. Tracing data flow and inspecting outputs
 
-Static parsing in `scriptscry.py` sees function calls and imports, not files passed through disk.
-In analysis pipelines, scripts often share zero function calls and instead pass `.RData`, `.rds`,
-`.csv`, `.tsv`, `.parquet`, or other artifacts from step to step. Trace these flows and add them
-under `[data."<artifact>"]` in `map.toml`:
+Static parsing in `scriptscry.py` sees function calls, `source()`, imports, and `subprocess` script
+invocations, not data files passed through disk. In analysis pipelines, scripts often pass
+`.RData`, `.rds`, `.csv`, `.tsv`, `.parquet`, VCF/PLINK sets, or manifests from step to step. Trace
+these flows and add them under `[data."<artifact>"]` in `map.toml`:
 
 1. **Find all file reads and writes across scripts and runners:**
    - **R:** `load()`, `save()`, `save.image()`, `readRDS()`, `saveRDS()`, `read.csv()`,
@@ -88,13 +91,35 @@ under `[data."<artifact>"]` in `map.toml`:
      columns from the code that writes it and note `(from code; not on disk)` in `detail`. Do not
      run pipeline scripts to create it, and never guess unseen contents.
 
-3. **Record flows under `[data."<artifact>"]` in `map.toml`:**
-   - Set `from` to the producer script(s) and `to` to the consumer script(s) (each a path relative
-     to `<repo>`, or a list of paths when multiple scripts read or write the artifact).
-   - Omit `from` for raw external inputs entering the pipeline; omit `to` for final outputs.
-   - Set `detail` to a compact summary of format, object names/dimensions, and key columns (e.g.
-     `"RData: pheno (1,240 × 8 data.frame), G_inv (1,240 × 1,240 matrix)"`).
-   - Dynamic families of files can use patterns as the key (e.g. `[data."results/fold_*.rds"]`).
+3. **Record flows under `[data."<artifact>"]` in `map.toml` using consistent conventions:**
+   - **Verify in executable code, never comments alone:** Header comments often still name an older
+     input file or say an output *"informed"* a parameter elsewhere. Add a `[data]` link from `A`
+     to `B` **only when `B`'s executable code opens and reads a file written by `A`**. Never add a
+     data link when a person looked at `A`'s output (e.g. an LD-decay plot or QC report) and
+     hard-coded a number in `B`.
+   - **Do not duplicate `source()` or `subprocess` temp IPC:** `scriptscry.py` already links R
+     `source()` and `subprocess` (`Rscript`, `python -m`) calls as code edges. Do not add `[data]`
+     entries for ephemeral `tempfile` / `.tmp` buffers exchanged inside one subprocess call, nor for
+     generated `.pbs`/`.sh` job scripts (which execute a worker script rather than being read as
+     data by it). Keep `[data]` for persistent or named pipeline datasets, tables, manifests, and
+     results.
+   - **CLI entry point vs. internal loader module:** When an upstream script writes a file that is
+     passed via CLI flags into a multi-file package (`mytool run --bed foo.bed`, where `cli.py`
+     forwards the path to `io/plink.py`), set `to` to the **CLI entry point (`cli.py`)** (since
+     `io/plink.py → … → cli.py` is already drawn as a code link). Point directly to an internal
+     loader module only when that module reads a fixed/default path on its own without `cli.py`.
+   - **Bridge unmapped format-conversion shell steps:** If script `A` writes `foo.vcf.gz`, an
+     unmapped `.sh`/`.pbs` wrapper converts it with an external tool (`plink2 --make-bed`), and
+     script/CLI `B` reads `foo.bed`, connect `from = A` to `to = B` and note
+     `(via PLINK conversion in <job.pbs>)` in `detail`.
+   - **List all direct readers, and chain in-place updates:** Set `to` to **every** script that
+     opens and reads the artifact (not just the next chronological step). If script `C` creates a
+     file, script `M` rewrites or appends to that file in place, and script `R` reads the updated
+     version, record `C → M` and `M → R` so `M` sits in sequence rather than dangling.
+   - Omit `from` for raw external inputs entering the pipeline; omit `to` for final outputs. Set
+     `detail` to a compact summary of format, object names/dimensions, and key columns (e.g.
+     `"RData: pheno (1,240 × 8 data.frame), G_inv (1,240 × 1,240 matrix)"`). Dynamic families of
+     files can use patterns as the key (e.g. `[data."results/fold_*.rds"]`).
 
 ## 2. Judging docstrings and writing plain-language summaries
 
@@ -141,7 +166,10 @@ code description against four criteria:
   cleaning, core modelling/analysis, then summaries/plots. Keys are group IDs (`other`,
   `widely used`, `native code`, R filename prefixes, Python folders, or custom IDs assigned via
   `group = "..."` on files). Move top-level pipeline scripts out of `other` or `(top level)` into
-  meaningful stage lanes with `group = "..."`.
+  meaningful stage lanes with `group = "..."`. Aim for **6 to 12 lanes** overall: in a pure package,
+  one lane per subpackage works well; in a mixed repository with both a library and standalone
+  pipeline/HPC/analysis scripts, group the library into 1 to 3 lanes (e.g. data loading, core
+  modelling, CLI/manifests) and group the scripts by pipeline stage.
 - **Typical-use strip (`flow`):** Optionally list the 3 to 6 high-level pipeline stages or user
   calls in execution order at the top of `map.toml`.
 

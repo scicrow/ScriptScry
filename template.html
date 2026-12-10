@@ -171,11 +171,12 @@ const D = /*__DATA__*/null;
   });
   const hubs = all.filter(k => files[k].hub);
   const hasIO = k => ((files[k].reads || []).length + (files[k].writes || []).length) > 0;
+  const isActive = k => files[k].active != null ? files[k].active : files[k].defs.length > 0;
   const hasAnyData = edges.some(isData) || all.some(hasIO);
   const nDataEdges = edges.filter(isData).length;
   const nBothEdges = edges.filter(e => kindOf(e) === "both").length;
-  // files with no functions, no code/data links, and no tracked data I/O are listed, not drawn
-  const quiet = all.filter(k => !files[k].hub && !files[k].defs.length && !deps[k].length && !users[k].length && !hasIO(k));
+  // files with no executable code, no code/data links, and no tracked data I/O are listed, not drawn
+  const quiet = all.filter(k => !files[k].hub && !isActive(k) && !deps[k].length && !users[k].length && !hasIO(k));
   const drawn = all.filter(k => !files[k].hub && !quiet.includes(k));
 
   // groups: the config's order first, then by mean dependency depth
@@ -225,8 +226,8 @@ const D = /*__DATA__*/null;
     (nDataEdges ? `<span>${dataLegSvg}passes data (file output → reader)</span>` : "") +
     (nBothEdges ? `<span>${bothLegSvg}calls + passes data</span>` : "") +
     (nMutual ? `<span><span class="dash"></span>files that use each other</span>` : "");
-  $("#note").innerHTML = (isR ? "R: a file uses another when it calls a function defined there. " : "") +
-    (isPy ? "Python: when it imports from it. " : "") +
+  $("#note").innerHTML = (isR ? "R: a file uses another when it calls a function defined there or sources it. " : "") +
+    (isPy ? "Python: when it imports from it or invokes it via subprocess. " : "") +
     (nDataEdges ? "Orange ported arrows show data files written by one script and read by another (hover an arrow or select a script for file details). " : "") +
     `Shown by default is the skeleton: a code arrow is left out when the same dependency already runs through another file. Select a file to see all its direct links.` +
     (!showMutual ? ` ${nMutual} links between files that use each other are hidden until you select a file.` : "") +
@@ -631,7 +632,7 @@ const D = /*__DATA__*/null;
     const lines = [];
     const n1 = all.length - 1;
     hubs.forEach(k => lines.push(`<span><button type="button" data-sel="${esc(k)}">${esc(short(k))}</button>: called from ${codeUsers[k].length} of the other ${n1} files, so drawn without arrows.</span>`));
-    if (quiet.length) lines.push(`<span>${quiet.map(k => `<button type="button" data-sel="${esc(k)}">${esc(short(k))}</button>`).join(", ")}: no functions and no links (documentation or package setup).</span>`);
+    if (quiet.length) lines.push(`<span>${quiet.map(k => `<button type="button" data-sel="${esc(k)}">${esc(short(k))}</button>`).join(", ")}: no executable code and no links (documentation or package setup).</span>`);
     if ((D.native || []).length) lines.push(`<span>Compiled code: ${D.native.map(esc).join(", ")}. It is reached through the R wrappers it exports.</span>`);
     if (G.engine === "lanes") lines.push(`<span class="warn">The layout engine (ELK) could not run, so files sit in fixed lanes and some links may cross files.</span>`);
     if (lines.length) { const u = document.createElement("div"); u.className = "util"; u.innerHTML = lines.join(""); wrap.appendChild(u); }
