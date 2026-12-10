@@ -19,8 +19,17 @@ fit = "Model fitting"
 
 # Per file: the second line on its box, the description shown when it is selected, and its lane.
 # Without a summary here, the description comes from the file itself (module docstring, header
-# comment, or for R the first roxygen title); write one only when that is missing or too thin.
+# comment, or for R the first roxygen title); write one when that is missing, too thin, or overly
+# technical.
 [files."R/data-object.R"]
 label = "read_data()"
 summary = "Builds and validates the data object."
 group = "data"
+
+# Data files passed between scripts (for analysis pipelines where scripts connect through files
+# on disk rather than function calls). `from` and `to` each take a script path or list of paths;
+# omit `from` for external inputs and `to` for final outputs.
+# [data."cache/clean_inputs.RData"]
+# from = "scripts/01_clean.R"
+# to = ["scripts/02_fit.R", "scripts/03_qc.R"]
+# detail = "RData: pheno (1,240 x 8 data.frame), G_inv (1,240 x 1,240 matrix)"
