@@ -1,8 +1,9 @@
 # ScriptScry
 
-ScriptScry draws an interactive file map of an R or Python project: which file uses which.
-You get one HTML page that opens in any browser and works offline. Click a file to see what it
-does, what it calls, what calls it, and the functions it defines.
+ScriptScry draws an interactive file map of an R or Python project: which file uses which, and
+how data files move through a pipeline. You get one HTML page that opens in any browser, supports
+zoom and pan for large projects, and works offline. Click a file to see what it does, its data
+inputs and outputs, what it calls, what calls it, and the functions it defines.
 
 ![A file map of a small example project, with utils.py selected: the links to and from it are highlighted and its description, callers and functions are listed below the map](docs/example-map.png)
 
@@ -45,9 +46,15 @@ exported functions (R) or its line count.
 
 ### With an agent
 
-`skill/SKILL.md` tells an agent how to build the map and write good descriptions: keep the ones
-that are already good, read the whole file before writing a missing or thin one, and put them in
-the config. To use it with Claude Code, link the folder into your skills folder:
+`skill/SKILL.md` tells an agent how to build the map without ever modifying your code:
+- **Trace data flow through output files:** read scripts and inspect outputs on disk (`.RData`,
+  `.rds`, `.csv`, `.tsv`, and others) to see what each script writes and which downstream scripts
+  consume it, adding those links under `[data]` in the config.
+- **Judge docstrings for plain-language clarity:** keep code descriptions that already explain the
+  file well, and write a plain-language `summary` in the config when a docstring is missing, too
+  brief, or buried in technical jargon (leaving the scripts themselves strictly untouched).
+
+To use it with Claude Code, link the folder into your skills folder:
 
 ```sh
 ln -s "$PWD/skill" ~/.claude/skills/scriptscry
@@ -58,7 +65,7 @@ instructions.
 
 ### By hand
 
-Copy `map.example.toml`, then add a `summary` for each file that needs one. Everything in it is
+Copy `map.example.toml`, then add `summary` or `[data]` entries where needed. Everything in it is
 optional:
 
 ```toml
@@ -73,14 +80,24 @@ fit = "Model fitting"
 label = "per-training-set state"               # second line on the file's box
 summary = "Fits one training set. Effects use training rows only."
 group = "fit"                                  # move the file to another lane
+
+[data."cache/clean_inputs.RData"]              # optional: data passed between scripts
+from = "R/data-object.R"
+to = ["R/fit-engine.R"]
+detail = "RData: pheno (1,240 x 8 data.frame), G_inv (1,240 x 1,240 matrix)"
 ```
 
 ## How it works
 
-- **R:** a file uses another when it calls a function defined there. **Python:** when it imports
-  from it. Links come from reading the code, not running it, so functions passed by name
-  (`lapply(x, f)`) and Python method calls on objects are not followed.
+- **Code links:** in **R**, a file uses another when it calls a function defined there; in
+  **Python**, when it imports from it. Static parsing does not execute code, so functions passed by
+  name (`lapply(x, f)`) and Python method calls on objects are not followed.
+- **Data-flow links:** `[data."..."]` entries in the config draw ported orange dash-dot arrows from
+  the script that writes an output file to the scripts that read it, and list each file's inputs,
+  outputs and inspected schemas in the detail panel.
 - **Lanes** group files by R filename prefix (`fit-`, `data-`) or Python package folder.
+- **Zoom and pan:** use `+`, `−`, `100%`, and `Fit` in the top-right corner of the map (or
+  pinch/`Ctrl`+scroll, drag to pan, and keys `+`, `-`, `0`, `F`) to navigate large maps.
 - The map shows the main links: an arrow is left out when the same dependency already runs
   through another file. Select a file to see all of its links.
 - Files that most others call (such as error helpers) are listed under the map, not drawn.

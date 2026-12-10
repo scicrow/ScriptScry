@@ -1,111 +1,191 @@
 ---
 name: scriptscry
-description: Build or update an interactive file map (which files use which) of an R or Python project, and write the per-file descriptions it shows. Use when the user asks for a file map, script map, dependency map or architecture overview of a codebase, or to refresh or describe the files on an existing map.
+description: Build or update an interactive file and data-flow map of an R or Python project, inspect pipeline output files (.RData, .rds, .csv, .tsv, etc.) to trace how data moves between scripts, and judge docstrings to write plain-language per-file summaries. Use when the user asks for a file map, script map, pipeline map, dependency map or architecture overview of a codebase, or to refresh an existing map.
 ---
 
 # ScriptScry
 
-ScriptScry (`scriptscry.py`) writes one self-contained HTML page showing which files of an R or
-Python project use which. Files sit in lanes by group and in columns by dependency depth. Selecting a file shows
-its description, what it calls, what uses it, what it defines and its external packages.
+ScriptScry (`scriptscry.py`) writes one self-contained HTML page showing how the files of an R or
+Python project connect — both through **code** (function calls and imports) and through **data**
+(files written by one script and read by another). Files sit in lanes by group and in columns by
+dependency depth; the viewer supports zooming, panning, and clicking any file to inspect its
+description, data inputs and outputs, callers, callees, defined functions, and external packages.
 
 The tool is the folder that contains this `skill/` folder: `scriptscry.py` is at `../scriptscry.py`
 relative to this file (resolve the symlink if the skill was linked into `~/.claude/skills`).
 Python 3.11+, standard library only. Read the tool's `README.md` once if you need more detail.
 
+## Strictly read-only rule
+
+**NEVER write, edit, rename, delete, or execute any script, docstring, header comment, or data file
+in the project or pipeline you are mapping.** Your role towards the mapped codebase is strictly
+read-only:
+
+- Only write or update the map's TOML config (e.g. `map.toml`) and HTML output (`scriptscry.html`).
+- Never edit or "fix" docstrings or header comments in the source scripts — even if they are
+  missing, cryptic, or out of date. Put improved plain-language summaries in `map.toml` instead.
+- Never run pipeline scripts to generate outputs. Only inspect existing output files on disk using
+  read-only commands.
+
 ## Build a map
 
 ```sh
 python3 <tool>/scriptscry.py <repo> --config <map.toml> --out <map.html> [--open]
-python3 <tool>/scriptscry.py <repo> [--config <map.toml>] --list     # no page: print every file's lane, label, description and its source
+python3 <tool>/scriptscry.py <repo> [--config <map.toml>] --list     # no page: print lanes, labels, descriptions, review flags, and data I/O
 ```
 
-Add `--open` only when the user wants to look at the page.
+Add `--open` only when the user wants to look at the page in their browser.
 
-- Without `--config`, the map still works: groups come from file names (R prefixes such as
-  `fit-`) or Python package folders, and descriptions from the files themselves.
-- Put the config and the page with the project's notes (for example a `planning/` or `docs/`
-  folder), not in the tool's folder. If there is no obvious place, ask the user. With `--config`
-  and no `--out`, the page is written next to the config.
-- The build prints where each description came from and lists every file with none
-  (`no description: ...`), plus warnings such as config entries for files that no longer exist.
-  Fix what it lists and rebuild.
-- Rebuild whenever the code changes. Descriptions taken from the code update themselves; config
-  descriptions do not, so check them when a file changes a lot.
+- Without `--config`, `scriptscry.py` maps only static code links (R function calls, Python imports)
+  and raw docstrings. Your job as the agent is to supply what static parsing cannot: **how data
+  flows between scripts through files** and **clear plain-language summaries** in `map.toml`.
+- Put `map.toml` and the HTML page in a dedicated notes/docs location outside the pipeline code (or
+  where the user asks), never inside the tool's own folder. Ask the user if there is no obvious
+  place. With `--config` and no `--out`, the HTML page is written next to the config.
+- The build prints description sources, missing descriptions, `[review: ...]` hints on weak code
+  docstrings (with `--list`), data-link counts, and config warnings. Fix any warnings and rebuild.
 
-## Where descriptions come from
+## 1. Tracing data flow and inspecting outputs
 
-For each file, the first that exists wins:
+Static parsing in `scriptscry.py` sees function calls and imports, not files passed through disk.
+In analysis pipelines, scripts often share zero function calls and instead pass `.RData`, `.rds`,
+`.csv`, `.tsv`, `.parquet`, or other artifacts from step to step. Trace these flows and add them
+under `[data."<artifact>"]` in `map.toml`:
 
-1. `summary` under `[files."<path>"]` in the config: written by you or the user.
-2. The file's own description: a Python module docstring; else the comment block at the top of
-   the file, before any code (R or Python); else, for R, the roxygen title of the first
-   documented object.
+1. **Find all file reads and writes across scripts and runners:**
+   - **R:** `load()`, `save()`, `save.image()`, `readRDS()`, `saveRDS()`, `read.csv()`,
+     `write.csv()`, `read.table()`, `write.table()`, `fread()`, `fwrite()`, `read_csv()`,
+     `write_csv()`, `read_tsv()`, `write_tsv()`, `read_parquet()`, `write_parquet()`,
+     `read_excel()`, `commandArgs()`.
+   - **Python:** `open()`, `Path.read_*`/`write_*`, `pandas` (`read_csv`, `read_parquet`,
+     `to_csv`, …), `polars`, `numpy` (`load`, `save`, `savez`), `json`, `pickle`, `h5py`,
+     `argparse` / `sys.argv`.
+   - **Pipeline orchestrators & configs:** check `Makefile`, `Snakefile`, `_targets.R`, Nextflow
+     `.nf`, shell/SLURM runner scripts (`.sh`, `.slurm`), and YAML/TOML/JSON configs that wire one
+     script's output path into another script's input argument or construct dynamic paths.
 
-The page says which source a description came from. The second line of each box is `label` from
-the config, else the file's exported R functions (S3 methods are summarised by generic), else its
-line count.
+2. **Inspect existing output files on disk (strictly read-only):**
+   When output or input artifacts exist in the working tree, inspect their actual structure so you
+   can confirm how scripts connect and summarize what moves through each file. Check file size first
+   (`ls -lh`) so large files are never dumped raw into stdout.
+   - **`.RData` / `.rda`:** `load()` silently injects named objects into the R environment. Inspect
+     them in an isolated environment and match the object names to unbound variables used in
+     downstream scripts:
+     ```sh
+     Rscript --vanilla -e 'e <- new.env(); load("path/to/file.RData", envir = e); ls.str(e)'
+     ```
+   - **`.rds`:** inspect class, dimensions, and top-level structure:
+     ```sh
+     Rscript --vanilla -e 'x <- readRDS("path/to/file.rds"); cat(class(x), dim(x), "\n"); str(x, max.level = 1)'
+     ```
+   - **`.csv` / `.tsv` / delimited text (including `.gz`):** read only the header and first few rows
+     (e.g. via Python's `csv` / `gzip` standard library) to verify column names, join keys, and
+     row count if fast.
+   - **`.parquet` / `.feather` / `.xlsx` / `.npz` / `.json`:** inspect column names, keys, and
+     shapes via lightweight read-only metadata commands. For `.pkl`, use `python3 -m pickletools`
+     rather than `pickle.load()` so no code is executed.
+   - **If an artifact is not on disk** (not yet generated or gitignored): determine its objects or
+     columns from the code that writes it and note `(from code; not on disk)` in `detail`. Do not
+     run pipeline scripts to create it, and never guess unseen contents.
 
-## Writing descriptions
+3. **Record flows under `[data."<artifact>"]` in `map.toml`:**
+   - Set `from` to the producer script(s) and `to` to the consumer script(s) (each a path relative
+     to `<repo>`, or a list of paths when multiple scripts read or write the artifact).
+   - Omit `from` for raw external inputs entering the pipeline; omit `to` for final outputs.
+   - Set `detail` to a compact summary of format, object names/dimensions, and key columns (e.g.
+     `"RData: pheno (1,240 × 8 data.frame), G_inv (1,240 × 1,240 matrix)"`).
+   - Dynamic families of files can use patterns as the key (e.g. `[data."results/fold_*.rds"]`).
 
-Prefer the code's own words, and write only what is missing or not good enough.
+## 2. Judging docstrings and writing plain-language summaries
 
-1. Run with `--list` and read all of it. Look at every description that came from the code,
-   not only the missing ones.
-2. **Leave a docstring or header description alone** when it says what the file is for in plain
-   words. Do not copy it into the config; left in the code it stays in sync.
-3. **Write a `summary` in the config** when the file has no description, or when the one it has
-   is too thin to be useful, is a roxygen title of one function that does not cover the whole
-   file, is generated boilerplate, or no longer matches the code. The test for "too thin": would
-   a reader learn anything beyond the file name and the project's own vocabulary? "Accuracy
-   metrics." and "S3 methods for the result objects." fail it; "Pearson correlation and RMSE
-   of predictions against held-out observations" passes. When unsure, keep the code's description if
-   it is accurate, and add what is missing in the config.
-4. To write one, **read the whole file**, not only its function names, and the files it calls
-   where its role depends on them. Then write 1 to 3 plain sentences:
-   - what the file does, and its role in the project's workflow (what goes in, what comes out);
-   - its main user-facing functions, if any;
-   - anything a reader must know: where a scientific or numerical decision is made, where data
-     could leak between training and test sets, side effects, or why the file is unusual.
-   A file with only documentation or package setup says so ("Documentation only, no code:")
-   and then what it documents. Describe only what the code does. Do not guess; if something is unclear, say so in the
-   description or ask the user. Do not restate the file name or list every function (the page
-   already lists them).
-5. Add a short `label` (2 to 5 words, or the main function, such as `read_data()`) only where
-   the automatic one is unhelpful.
-6. Name the lanes under `[groups]` (the key is the group id, the value the name shown on the
-   page), in the order a reader should take them, usually data in, core logic, then results.
-   Groups left out of `[groups]` still appear, after the listed ones, ordered by dependency
-   depth. Ids made by the tool: `other` (R files with no shared prefix), `widely used` (files
-   most others call; not a lane, shown in the bar under the map), `native code` (`RcppExports.R`
-   when `src/` has C/C++), and for Python the package folder path. A key with a space or slash
-   needs quotes: `"native code" = "Compiled code"`. Move a misplaced file, or give files in
-   `other` a lane of their own, with `group = "..."` under its entry.
-7. Optionally add `flow`, a "typical use" strip: the 3 to 5 calls a user makes, in order.
+For each file, ScriptScry displays `summary` from `map.toml` if present, else the file's own
+description (Python module docstring, top header comment, or for R the first roxygen title).
 
-If the user wants a description fixed in the code itself (a docstring or header comment), make
-that edit only when they ask; the map is otherwise read-only towards their code.
+Do not rubber-stamp existing docstrings just because they are non-empty. Run `--list` (which also
+flags common weak patterns with `[review: ...]`), read the **entire file**, and judge every file's
+code description against four criteria:
+
+1. **Plain-language clarity:** Could a reader unfamiliar with the codebase's internals immediately
+   tell *what* the file does and *why*? Fail descriptions that are dense jargon/acronyms without
+   context (e.g. *"Implements sparse AI-REML MME step-halving"*), CLI `Usage:` blocks, parameter
+   lists, or author/date/licence headers.
+2. **Whole-file coverage:** Does it cover the entire file, rather than a single helper function
+   (common when an R file with several functions has no header comment and falls back to its first
+   roxygen title) or a two-word stub (*"Helper functions"*, *"Accuracy metrics"* )?
+3. **Workflow & data-flow context:** Does it explain the file's role in the pipeline — what goes in,
+   what comes out, and any critical scientific or numerical choices?
+4. **Accuracy:** Does it still match what the current code actually executes?
+
+**How to decide:**
+- **Sufficient:** If the file's own docstring or header comment passes all four checks, **leave it
+  alone** (do not copy it into `map.toml`).
+- **Missing or improvable:** If the file has no description, or fails any of the four checks, write
+  a 1 to 3 sentence **plain-language `summary`** under `[files."<path>"]` in `map.toml` (never edit
+  the source file itself):
+  - State in plain words what the script or module does and its role in the pipeline (inputs read,
+    outputs or objects produced).
+  - Name main user-facing entry points where helpful, without listing every function (the detail
+    panel already lists them) or repeating the file name.
+  - Call out anything a reviewer must know: scientific assumptions, filtering rules, train/test
+    leakage boundaries, or unusual side effects.
+  - For files containing only documentation or package setup, start with `"Documentation only, no
+    code:"` and state what it documents. If behaviour is genuinely ambiguous, say so rather than
+    guessing.
+
+## 3. Lanes, labels and flow strip
+
+- **Labels:** Add a short `label` (2 to 5 words, or key call/stage such as `"clean phenotypes"`)
+  under `[files."<path>"]` where the automatic second line (exported R functions or line count) is
+  unhelpful.
+- **Lanes (`[groups]`):** Name the lanes in reading/pipeline order — typically data ingestion &
+  cleaning, core modelling/analysis, then summaries/plots. Keys are group IDs (`other`,
+  `widely used`, `native code`, R filename prefixes, Python folders, or custom IDs assigned via
+  `group = "..."` on files). Move top-level pipeline scripts out of `other` or `(top level)` into
+  meaningful stage lanes with `group = "..."`.
+- **Typical-use strip (`flow`):** Optionally list the 3 to 6 high-level pipeline stages or user
+  calls in execution order at the top of `map.toml`.
 
 ## Config format
 
 ```toml
-name = "MyTool"
-flow = ["read_data()", "fit()", "predict()"]
+name = "MyPipeline"
+flow = ["01_clean.R", "02_fit_blup.R", "03_summarise.py"]
 
 [groups]                         # display names, in lane order
-data = "Data in"
+prep = "Data preparation"
 fit = "Model fitting"
+report = "Summaries & plots"
 
-[files."R/fit-engine.R"]
-label = "per-training-set state"
-summary = "Fits the model to one training fold and returns its coefficients. Uses training rows only, so leakage between folds would show up here."
+[files."scripts/02_fit_blup.R"]
 group = "fit"
+label = "mixed-model BLUPs"
+summary = "Fits the linear mixed model on cleaned trial phenotypes using the inverse relationship matrix, and writes cultivar BLUPs and variance components. Restricts fixed-effect estimation to non-flagged plots."
+
+[data."data/raw_trials.csv"]
+to = "scripts/01_clean.R"
+detail = "CSV (1,310 rows × 11 cols): raw plot phenotypes before outlier removal"
+
+[data."cache/model_inputs.RData"]
+from = "scripts/01_clean.R"
+to = ["scripts/02_fit_blup.R", "scripts/03_summarise.py"]
+detail = "RData objects: pheno (1,240 × 8 data.frame: id, site, yield, …), G_inv (1,240 × 1,240 matrix)"
+
+[data."results/cultivar_blups.tsv"]
+from = "scripts/02_fit_blup.R"
+to = "scripts/03_summarise.py"
+detail = "TSV (85 rows × 5 cols): cultivar, blup, se, reliability, n_plots"
 ```
 
-Optional `include`, `exclude` and `languages` at the top level change which files are mapped.
-`map.example.toml` next to `scriptscry.py` has the full list.
+Optional `include`, `exclude` and `languages` at the top level change which files are mapped
+(see `map.example.toml` next to `scriptscry.py`).
 
 ## Afterwards
 
-Rebuild, then tell the user where the page is, how many descriptions you wrote or changed, and
-any warnings. Mention files whose description you were unsure of so they can check them.
+Rebuild the HTML map, confirm zero unexpected warnings, and report to the user:
+1. Where the config and HTML page were written.
+2. How many code docstrings were judged sufficient and kept vs. replaced with plain-language
+   `summary` entries in `map.toml`.
+3. How many data-flow artifacts were mapped (noting which were verified against on-disk files vs.
+   inferred from code).
+4. Any warnings, disconnected scripts, missing expected outputs, or ambiguous logic they should
+   check.

@@ -7,8 +7,9 @@ R: a file uses another when it calls a function defined there. Python: when it i
 The page is one self-contained HTML file; ELK (vendored in vendor/) lays out the files and
 routes the links. Each file's description comes from the config if it has one, else from the
 file itself (Python module docstring, the comment block at the top of the file, or for R the first
-roxygen title). The optional config adds a project name, a "typical use" strip, group names and
-per-file labels and descriptions (see map.example.toml). Standard library only (Python 3.11+).
+roxygen title). The optional config adds a project name, a "typical use" strip, group names, per-file labels and
+descriptions, and data-flow links through output files (see map.example.toml). Standard library only
+(Python 3.11+).
 """
 from __future__ import annotations
 
@@ -334,20 +335,96 @@ def tarjan(ids, adj):
     return out
 
 
-def classify(nodes: dict, edges: list, file_cfg: dict, has_native: bool):
+def parse_data_cfg(data_cfg: dict, known: set[str]):
+    """Parse [data."<artifact>"] entries into per-file reads/writes, (producer, consumer) data edges,
+    the set of scripts participating in data I/O, and config validation warnings."""
+    reads, writes, data_edges = defaultdict(list), defaultdict(list), defaultdict(list)
+    data_files, warnings = set(), []
+
+    def as_paths(val, field: str, art: str) -> list[str]:
+        if val is None or val == "":
+            return []
+        if isinstance(val, str):
+            items = [val]
+        elif isinstance(val, list) and all(isinstance(x, str) for x in val):
+            items = val
+        else:
+            warnings.append(f'data."{art}".{field} should be a file path or list of paths')
+            return []
+        out = []
+        for raw in items:
+            s = raw.strip()
+            if not s:
+                continue
+            norm = Path(s).as_posix()
+            if norm not in known:
+                warnings.append(f'data."{art}" ({field}) references "{norm}", which is not in the source tree')
+            else:
+                out.append(norm)
+        return list(dict.fromkeys(out))
+
+    for art, entry in (data_cfg or {}).items():
+        if not isinstance(entry, dict):
+            warnings.append(f'data."{art}" must be a table (did you forget quotes around the artifact path?)')
+            continue
+        if entry.get("from") in (None, "", []) and entry.get("to") in (None, "", []):
+            warnings.append(f'data."{art}" has neither "from" nor "to"')
+            continue
+        prods = as_paths(entry.get("from"), "from", art)
+        cons = as_paths(entry.get("to"), "to", art)
+        detail = str(entry.get("detail") or "").strip()
+        for p in prods:
+            writes[p].append({"artifact": art, "detail": detail, "to": cons})
+            data_files.add(p)
+        for c in cons:
+            reads[c].append({"artifact": art, "detail": detail, "from": prods})
+            data_files.add(c)
+        for p in prods:
+            for c in cons:
+                if p != c:
+                    data_edges[(p, c)].append({"artifact": art, "detail": detail})
+    return reads, writes, data_edges, data_files, warnings
+
+
+DOC_META_RE = re.compile(
+    r"(?i)^(usage\b|author\b|created\b|modified\b|date\b|copyright\b|licen[cs]e\b|script\s*:|file\s*:|todo\b|fixme\b)"
+)
+
+
+def doc_review_hints(node: dict) -> list[str]:
+    """Heuristic flags for --list when an extracted code description looks partial or thin."""
+    doc = node.get("doc")
+    if not doc:
+        return []
+    text, src = doc["text"].strip(), doc["source"]
+    hints = []
+    if src.startswith("roxygen title") and len(node.get("defs") or []) > 1:
+        hints.append(f"roxygen title of 1 of {len(node['defs'])} functions")
+    if DOC_META_RE.match(text):
+        hints.append("looks like header metadata or CLI usage")
+    if len(text.split()) < 6 or len(text) < 35:
+        hints.append("very brief")
+    return hints
+
+
+def classify(nodes: dict, code_edges: list, data_edges: dict, data_files: set,
+             file_cfg: dict, has_native: bool):
     """Column (dependency depth), group, hub and mutual flags for every file."""
     ids = sorted(nodes)
     n_other = max(len(ids) - 1, 1)
-    users, adj = defaultdict(set), defaultdict(list)
-    for a, b in edges:
-        users[a].add(b)
+    all_edges = sorted(set(code_edges) | set(data_edges))
+    code_users, adj = defaultdict(set), defaultdict(list)
+    for a, b in code_edges:
+        code_users[a].add(b)
+    for a, b in all_edges:
         adj[a].append(b)
-    hubs = {k for k in ids if len(users[k]) >= max(5, 0.6 * n_other)}
+    # Only pure code-utility files collapse into "widely used"; upstream data producers stay drawn.
+    hubs = {k for k in ids if k not in data_files and len(code_users[k]) >= max(5, 0.6 * n_other)}
     comp_of = {v: i for i, comp in enumerate(tarjan(ids, adj)) for v in comp}
-    mutual = {(a, b) for a, b in edges if comp_of[a] == comp_of[b]}
+    mutual = {(a, b) for a, b in all_edges if comp_of[a] == comp_of[b]}
 
     preds = defaultdict(list)
-    for a, b in edges:
+    for a, b in all_edges:
         if (a, b) not in mutual and a not in hubs:
             preds[b].append(a)
     col = {}
@@ -425,13 +502,15 @@ def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = 
         sys.exit(f"{ELK_JS} is missing; it is inlined into the page")
     mapped, native = discover(root, cfg)
     warnings = [] if mapped else ["No R or Python files found; check the path, include and exclude."]
-    nodes, edges, w = build_graph(root, mapped)
+    nodes, code_edges, w = build_graph(root, mapped)
     warnings += w
     file_cfg = cfg.get("files") or {}
-    col, group, mutual, hubs = classify(nodes, edges, file_cfg, bool(native))
+    reads, writes, data_edges, data_files, dw = parse_data_cfg(cfg.get("data") or {}, set(nodes))
+    warnings += dw
+    col, group, mutual, hubs = classify(nodes, code_edges, data_edges, data_files, file_cfg, bool(native))
     native_lines = sum(count_lines((root / p).read_text(encoding="utf-8", errors="replace")) for p in native)
 
-    files, missing, sources = {}, [], defaultdict(int)
+    files, missing, sources, doc_hints = {}, [], defaultdict(int), {}
     for k, n in nodes.items():
         fc = file_cfg.get(k) or {}
         label = fc.get("label", "")
@@ -449,28 +528,62 @@ def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = 
         else:
             source = ""
             missing.append(k)
+        doc_hints[k] = doc_review_hints(n) if source != "config" else []
         files[k] = {"id": k, "lang": n["lang"], "lines": n["lines"], "defs": n["defs"],
                     "col": col[k], "group": group[k], "hub": k in hubs, "label": label,
-                    "summary": summary, "summary_source": source, "external": n.get("external", [])}
+                    "summary": summary, "summary_source": source, "external": n.get("external", []),
+                    "reads": reads.get(k, []), "writes": writes.get(k, [])}
     for k in file_cfg:
         if k not in files:
             warnings.append(f'files."{k}" in the config is not in the source tree (renamed or deleted?)')
+
+    code_set = set(code_edges)
+    all_pairs = sorted(code_set | set(data_edges))
+    edge_list = [
+        {
+            "a": a, "b": b,
+            "kind": "both" if ((a, b) in code_set and (a, b) in data_edges)
+                    else ("data" if (a, b) in data_edges else "code"),
+            "mutual": (a, b) in mutual,
+            "artifacts": data_edges.get((a, b), []),
+        }
+        for a, b in all_pairs
+    ]
 
     data = {
         "name": cfg.get("name", root.name), "root": root.name,  # folder name only: no local path in shared pages
         "generated": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "flow": cfg.get("flow", []), "groups": cfg.get("groups", {}),
         "native": [p.as_posix() for p in native],
-        "files": files, "edges": [{"a": a, "b": b, "mutual": (a, b) in mutual} for a, b in edges],
+        "files": files, "edges": edge_list,
         "warnings": warnings,
     }
+    n_data_edges = sum(1 for e in edge_list if e["kind"] in ("data", "both"))
+    n_code_edges = sum(1 for e in edge_list if e["kind"] in ("code", "both"))
+    link_summary = (f"{len(edge_list)} links ({n_code_edges} code, {n_data_edges} data)"
+                    if n_data_edges else f"{len(edge_list)} links")
     if list_only:
         for k in sorted(files, key=lambda k: (files[k]["group"], files[k]["col"], k)):
             f = files[k]
+            hint = f"  [review: {'; '.join(doc_hints[k])}]" if doc_hints.get(k) else ""
             print(f"{k}  [lane: {f['group']}]  [label: {f['label'] or '-'}]  "
-                  f"[description from: {f['summary_source'] or 'NONE'}]\n    {f['summary'] or '(no description)'}")
-        print(f"{len(files)} files; descriptions: " + (", ".join(f"{v} from {k}" for k, v in sorted(sources.items()))
-              or "none") + f", {len(missing)} missing")
+                  f"[description from: {f['summary_source'] or 'NONE'}]{hint}\n    {f['summary'] or '(no description)'}")
+            raw_doc = nodes[k].get("doc")
+            if f["summary_source"] == "config" and raw_doc:
+                print(f"    code ({raw_doc['source']}): {raw_doc['text']}")
+            for r in f["reads"]:
+                src = f"from {', '.join(r['from'])}" if r["from"] else "external input"
+                det = f" — {r['detail']}" if r["detail"] else ""
+                print(f"    reads: {r['artifact']} ({src}){det}")
+            for wr in f["writes"]:
+                dst = f"to {', '.join(wr['to'])}" if wr["to"] else "final output"
+                det = f" — {wr['detail']}" if wr["detail"] else ""
+                print(f"    writes: {wr['artifact']} ({dst}){det}")
+        n_flagged = sum(1 for v in doc_hints.values() if v)
+        flag_note = f" ({n_flagged} flagged for review)" if n_flagged else ""
+        print(f"{len(files)} files, {link_summary}; descriptions: "
+              + (", ".join(f"{v} from {k}" for k, v in sorted(sources.items())) or "none")
+              + f", {len(missing)} missing{flag_note}")
         for msg in warnings:
             print("  warning:", msg)
         return None
@@ -486,7 +599,7 @@ def build(repo: Path, config: Path | None, out: Path | None, open_after: bool = 
         out.write_text(html, encoding="utf-8")
     except OSError as e:
         sys.exit(f"could not write {out}: {e.strerror or e}")
-    print(f"Wrote {out}  ({len(nodes)} files, {len(edges)} links, {len(warnings)} warnings)")
+    print(f"Wrote {out}  ({len(nodes)} files, {link_summary}, {len(warnings)} warnings)")
     print("  descriptions: " + (", ".join(f"{v} from {k}" for k, v in sorted(sources.items())) or "none")
           + f", {len(missing)} missing")
     for k in sorted(missing):

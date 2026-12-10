@@ -9,7 +9,7 @@
    Groups are full-width lanes; ELK routes the links around the files. */
 :root {
   --bg: #f6f7f8; --panel: #ffffff; --fg: #1c2127; --muted: #5b6672; --line: #d5dae0; --edge: #8a96a3;
-  --focus: #111827; --warn: #9a5b00;
+  --focus: #111827; --warn: #9a5b00; --data: #c2410c;
   --g0: #6b7280; --g0b: #eceef1;
   --g1: #0f766e; --g1b: #e2f2f0;
   --g2: #a15c07; --g2b: #f7ecd9;
@@ -24,7 +24,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #14181d; --panel: #1c2229; --fg: #e6e9ed; --muted: #9aa5b1; --line: #313a44; --edge: #6d7a88;
-    --focus: #f3f4f6; --warn: #f2bd6b;
+    --focus: #f3f4f6; --warn: #f2bd6b; --data: #fb923c;
     --g0: #a3adb9; --g0b: #252c34;
     --g1: #5eead4; --g1b: #15302d;
     --g2: #f2b95f; --g2b: #35290f;
@@ -38,7 +38,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #14181d; --panel: #1c2229; --fg: #e6e9ed; --muted: #9aa5b1; --line: #313a44; --edge: #6d7a88;
-  --focus: #f3f4f6; --warn: #f2bd6b;
+  --focus: #f3f4f6; --warn: #f2bd6b; --data: #fb923c;
   --g0: #a3adb9; --g0b: #252c34;
   --g1: #5eead4; --g1b: #15302d;
   --g2: #f2b95f; --g2b: #35290f;
@@ -64,13 +64,27 @@ code { font-family: var(--mono); font-size: 0.88em; }
 .flow { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-family: var(--mono); font-size: 0.8rem; }
 .flow span.step { padding: 3px 9px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); }
 .flow span.arr { color: var(--muted); }
-.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.82rem; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.82rem; color: var(--muted); align-items: center; }
 .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .legend .dash, .legend .solid { display: inline-block; width: 22px; border-top: 2px solid var(--edge); margin-right: 6px; vertical-align: 3px; }
 .legend .dash { border-top-style: dashed; }
-.mapwrap { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 78vh; }
+.legend .legsvg { vertical-align: -2px; margin-right: 6px; }
+.mapwrap { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .mapwrap .wait { margin: 14px 16px; color: var(--muted); font-size: 0.9rem; }
-svg.map { display: block; margin: 0 auto; }
+.mapview { overflow: auto; max-height: 78vh; cursor: grab; }
+.mapview.panning { cursor: grabbing; user-select: none; }
+.mapbar {
+  position: absolute; top: 8px; right: 12px; z-index: 4; display: flex; align-items: center; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); font-family: var(--mono); font-size: 0.76rem;
+}
+.mapbar button {
+  font: inherit; color: var(--muted); background: none; border: 0; border-radius: 4px;
+  padding: 2px 7px; min-width: 24px; cursor: pointer; line-height: 1.4;
+}
+.mapbar button:hover { color: var(--fg); background: var(--g0b); }
+.mapbar .zval { min-width: 46px; text-align: center; color: var(--fg); }
+svg.map { display: block; margin: 0 auto; flex-shrink: 0; }
 .lane { fill: var(--panel); stroke: var(--line); }
 .lanelabel { font-family: var(--mono); font-size: 11px; fill: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
 .node { cursor: pointer; outline: none; }
@@ -80,12 +94,15 @@ svg.map { display: block; margin: 0 auto; }
 .node:focus-visible rect { stroke: var(--focus); stroke-width: 2.6; }
 .edge { fill: none; stroke: var(--edge); stroke-width: 1.4; }
 .edge.back { stroke-dasharray: 5 4; }
+.edge.data { stroke: var(--data); stroke-width: 1.95; stroke-dasharray: 8 3.5 1.8 3.5; stroke-linecap: round; pointer-events: visibleStroke; cursor: help; }
+.edge.data.both { stroke-dasharray: none; stroke-width: 2.1; }
 .edge.hidden { display: none; }
 svg.dim .node, svg.dim .edge { opacity: 0.18; }
 svg.dim .node.on, svg.dim .edge.on { opacity: 1; }
 svg.dim .edge.on { stroke: var(--focus); stroke-width: 2; }
+svg.dim .edge.data.on { stroke: var(--data); stroke-width: 2.6; }
 .node.sel rect { stroke: var(--focus); stroke-width: 2.8; }
-.util { margin: 0 10px 10px; padding: 7px 12px; border-radius: 6px; background: var(--g0b); border: 1px solid var(--line); font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.util { margin: 8px 10px 10px; padding: 7px 12px; border-radius: 6px; background: var(--g0b); border: 1px solid var(--line); font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
 .util button, .cols button { font: inherit; color: var(--fg); background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .util button:hover, .cols button:hover { text-decoration-color: var(--fg); }
 .util button { font-family: var(--mono); }
@@ -100,7 +117,10 @@ svg.dim .edge.on { stroke: var(--focus); stroke-width: 2; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px 24px; }
 .cols h3 { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
 .cols ul { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 0.82rem; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cols ul.iolist { gap: 6px; }
 .cols li { overflow-wrap: anywhere; }
+.cols .art { color: var(--fg); font-weight: 500; }
+.cols .artmeta { display: block; font-family: var(--font); font-size: 0.78rem; color: var(--muted); line-height: 1.35; margin-top: 1px; }
 .none { color: var(--muted); font-size: 0.85rem; }
 .note { color: var(--muted); font-size: 0.85rem; max-width: 80ch; margin: 0; }
 .warn { color: var(--warn); }
@@ -140,12 +160,22 @@ const D = /*__DATA__*/null;
 
   // ------------------------------------------------------------------ data
   const edges = D.edges.filter(e => files[e.a] && files[e.b]);
-  const deps = {}, users = {};
-  all.forEach(k => { deps[k] = []; users[k] = []; });
-  edges.forEach(e => { deps[e.b].push(e.a); users[e.a].push(e.b); });
+  const kindOf = e => e.kind || "code";
+  const isData = e => kindOf(e) === "data" || kindOf(e) === "both";
+  const isCode = e => kindOf(e) === "code" || kindOf(e) === "both";
+  const deps = {}, users = {}, codeDeps = {}, codeUsers = {};
+  all.forEach(k => { deps[k] = []; users[k] = []; codeDeps[k] = []; codeUsers[k] = []; });
+  edges.forEach(e => {
+    deps[e.b].push(e.a); users[e.a].push(e.b);
+    if (isCode(e)) { codeDeps[e.b].push(e.a); codeUsers[e.a].push(e.b); }
+  });
   const hubs = all.filter(k => files[k].hub);
-  // files with no functions and no links (documentation, package-level code) are listed, not drawn
-  const quiet = all.filter(k => !files[k].hub && !files[k].defs.length && !deps[k].length && !users[k].length);
+  const hasIO = k => ((files[k].reads || []).length + (files[k].writes || []).length) > 0;
+  const hasAnyData = edges.some(isData) || all.some(hasIO);
+  const nDataEdges = edges.filter(isData).length;
+  const nBothEdges = edges.filter(e => kindOf(e) === "both").length;
+  // files with no functions, no code/data links, and no tracked data I/O are listed, not drawn
+  const quiet = all.filter(k => !files[k].hub && !files[k].defs.length && !deps[k].length && !users[k].length && !hasIO(k));
   const drawn = all.filter(k => !files[k].hub && !quiet.includes(k));
 
   // groups: the config's order first, then by mean dependency depth
@@ -161,10 +191,11 @@ const D = /*__DATA__*/null;
   const gcol = {}; let pi = 0;
   order.forEach(g => { gcol[g] = g === "native code" || g === "other" ? "g0" : PAL[pi++ % PAL.length]; });
 
-  // default view: the skeleton, i.e. an arrow is left out when the same dependency already runs
-  // through another file. Links between files that use each other are dashed.
+  // default view: the skeleton for code calls/imports (an arrow is left out when the same code
+  // dependency already runs through another file), while explicit data-flow handoffs stay shown.
+  // Links between files that use each other are dashed.
   const adj = {}; drawn.forEach(k => { adj[k] = []; });
-  edges.forEach(e => { if (!e.mutual && adj[e.a] && adj[e.b]) adj[e.a].push(e.b); });
+  edges.forEach(e => { if (!e.mutual && isCode(e) && adj[e.a] && adj[e.b]) adj[e.a].push(e.b); });
   function reach(a, b) {
     const seen = new Set(), st = adj[a].filter(n => n !== b); st.forEach(n => seen.add(n));
     while (st.length) { const c = st.pop(); for (const n of adj[c]) { if (n === b) return true; if (!seen.has(n)) { seen.add(n); st.push(n); } } }
@@ -174,23 +205,30 @@ const D = /*__DATA__*/null;
   const showMutual = nMutual <= 6; // a big tangle of files importing each other would hide everything else
   edges.forEach(e => {
     e.route = !files[e.a].hub && !files[e.b].hub && drawn.includes(e.a) && drawn.includes(e.b);
-    e.show = e.route && (e.mutual ? showMutual : !reach(e.a, e.b));
+    e.show = e.route && (e.mutual ? showMutual : (isData(e) || !reach(e.a, e.b)));
   });
 
   // ------------------------------------------------------------------ page text
   const isR = all.some(k => files[k].lang === "r"), isPy = all.some(k => files[k].lang === "python");
   $("#title").textContent = D.name + " file map";
-  $("#sub").textContent = `How the ${all.length} files of ${D.name} depend on each other. Arrows run from the file that is built on to the file that uses it. Select a file for what it does and what it calls.`;
+  $("#sub").textContent = hasAnyData
+    ? `How the ${all.length} files of ${D.name} connect through code and data. Arrows run from the file that provides functions or outputs to the file that uses them. Select a file for what it does, its inputs and outputs, and what it calls.`
+    : `How the ${all.length} files of ${D.name} depend on each other. Arrows run from the file that is built on to the file that uses it. Select a file for what it does and what it calls.`;
   if ((D.flow || []).length) {
     const fl = $("#flow"); fl.hidden = false;
     fl.innerHTML = D.flow.map(s => `<span class="step">${esc(s)}</span>`).join('<span class="arr">→</span>');
   }
+  const dataLegSvg = `<svg class="legsvg" width="32" height="10" viewBox="0 0 32 10" aria-hidden="true"><circle cx="3.5" cy="5" r="2.2" style="fill:var(--panel);stroke:var(--data);stroke-width:1.6"/><line x1="6" y1="5" x2="28" y2="5" style="stroke:var(--data);stroke-width:1.9;stroke-dasharray:7 3 1.6 3;stroke-linecap:round"/><path d="M24.5,1.8 L30,5 L24.5,8.2" style="fill:none;stroke:var(--data);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"/></svg>`;
+  const bothLegSvg = `<svg class="legsvg" width="32" height="10" viewBox="0 0 32 10" aria-hidden="true"><circle cx="3.5" cy="5" r="2.2" style="fill:var(--panel);stroke:var(--data);stroke-width:1.6"/><line x1="6" y1="5" x2="28" y2="5" style="stroke:var(--data);stroke-width:2.1"/><path d="M24.5,1.8 L30,5 L24.5,8.2" style="fill:none;stroke:var(--data);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round"/></svg>`;
   $("#legend").innerHTML = order.map(g => `<span><i style="background:var(--${gcol[g]}b);border:1.5px solid var(--${gcol[g]})"></i>${esc(label(g))}</span>`).join("") +
-    `<span><span class="solid"></span>uses (arrow points to the user)</span>` +
+    `<span><span class="solid"></span>calls / imports</span>` +
+    (nDataEdges ? `<span>${dataLegSvg}passes data (file output → reader)</span>` : "") +
+    (nBothEdges ? `<span>${bothLegSvg}calls + passes data</span>` : "") +
     (nMutual ? `<span><span class="dash"></span>files that use each other</span>` : "");
   $("#note").innerHTML = (isR ? "R: a file uses another when it calls a function defined there. " : "") +
     (isPy ? "Python: when it imports from it. " : "") +
-    `Shown by default is the skeleton: an arrow is left out when the same dependency already runs through another file. Select a file to see all its direct links.` +
+    (nDataEdges ? "Orange ported arrows show data files written by one script and read by another (hover an arrow or select a script for file details). " : "") +
+    `Shown by default is the skeleton: a code arrow is left out when the same dependency already runs through another file. Select a file to see all its direct links.` +
     (!showMutual ? ` ${nMutual} links between files that use each other are hidden until you select a file.` : "") +
     ` Built ${esc(D.generated)} from <code>${esc(D.root)}</code>.`;
   if (D.warnings.length) { const w = $("#warn"); w.hidden = false; w.textContent = D.warnings.join(" "); }
@@ -452,14 +490,31 @@ const D = /*__DATA__*/null;
       const m = mk("marker", { id, viewBox: "0 0 8 8", refX: 7.5, refY: 4, markerWidth: 7, markerHeight: 7, markerUnits: "userSpaceOnUse", orient: "auto" }, defs);
       mk("path", { d: "M0,0 L8,4 L0,8 z", style: `fill:${c}` }, m);
     });
+    [["ah-data", 1.9], ["ah-data-on", 2.3]].forEach(([id, sw]) => {
+      const m = mk("marker", { id, viewBox: "0 0 10 10", refX: 8.5, refY: 5, markerWidth: 8.5, markerHeight: 8.5, markerUnits: "userSpaceOnUse", orient: "auto" }, defs);
+      mk("path", { d: "M1.6,1.3 L8.5,5 L1.6,8.7", style: `fill:none;stroke:var(--data);stroke-width:${sw};stroke-linecap:round;stroke-linejoin:round` }, m);
+    });
+    const dotM = mk("marker", { id: "dot-data", viewBox: "0 0 8 8", refX: 2.6, refY: 4, markerWidth: 6.5, markerHeight: 6.5, markerUnits: "userSpaceOnUse", orient: "auto" }, defs);
+    mk("circle", { cx: 4, cy: 4, r: 2.3, style: "fill:var(--panel);stroke:var(--data);stroke-width:1.7" }, dotM);
     G.boxes.forEach(b => {
       mk("rect", { x: b.x, y: b.y, width: b.w, height: b.h, rx: 6, class: "lane" });
       mk("text", { x: b.x + 10, y: b.y + 17, class: "lanelabel" }).textContent = label(b.g);
     });
     const eg = mk("g", {}), ng = mk("g", {});
-    const edgeEls = edges.map((e, i) => G.routes[i] ? mk("path", {
-      d: routeD(G.routes[i], 5), class: "edge" + (e.mutual ? " back" : "") + (e.show ? "" : " hidden"), "marker-end": "url(#ah)",
-    }, eg) : null);
+    const edgeEnd = (e, on) => isData(e) ? (on ? "url(#ah-data-on)" : "url(#ah-data)") : (on ? "url(#ah-on)" : "url(#ah)");
+    const edgeEls = edges.map((e, i) => {
+      if (!G.routes[i]) return null;
+      const cls = "edge" + (isData(e) ? " data" : "") + (kindOf(e) === "both" ? " both" : "") + (e.mutual ? " back" : "") + (e.show ? "" : " hidden");
+      const attrs = { d: routeD(G.routes[i], 5), class: cls, "marker-end": edgeEnd(e, false) };
+      if (isData(e)) attrs["marker-start"] = "url(#dot-data)";
+      const p = mk("path", attrs, eg);
+      if (isData(e)) {
+        const arts = (e.artifacts || []).map(a => a.artifact + (a.detail ? ` (${a.detail})` : "")).join("; ");
+        const prefix = kindOf(e) === "both" ? "Calls + passes data" : "Passes data";
+        mk("title", {}, p).textContent = `${short(e.a)} → ${short(e.b)} — ${prefix}${arts ? ": " + arts : ""}`;
+      }
+      return p;
+    });
     const nodeEls = {};
     const clip = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
     drawn.forEach(k => {
@@ -473,15 +528,109 @@ const D = /*__DATA__*/null;
       g.addEventListener("click", ev => { ev.stopPropagation(); select(k); });
       g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(k); } });
     });
-    const wrap = $("#mapwrap"); wrap.innerHTML = ""; wrap.appendChild(svg);
-    // shrink a map that is only a little too wide rather than scroll it sideways
-    const cw = wrap.clientWidth;
-    if (W > cw && cw >= 0.75 * W) { svg.setAttribute("width", cw); svg.setAttribute("height", Math.round(H * cw / W)); }
+
+    // ------------------------------------------------------------------ viewport, zoom & pan
+    const wrap = $("#mapwrap"); wrap.innerHTML = "";
+    const bar = document.createElement("div");
+    bar.className = "mapbar"; bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Map zoom");
+    bar.innerHTML = `<button type="button" data-zoom="out" title="Zoom out (−)" aria-label="Zoom out">−</button>` +
+      `<button type="button" class="zval" data-zoom="reset" title="Reset to 100% (0)" aria-label="Reset zoom to 100%">100%</button>` +
+      `<button type="button" data-zoom="in" title="Zoom in (+)" aria-label="Zoom in">+</button>` +
+      `<button type="button" data-zoom="fit" title="Fit whole map in view (F)">Fit</button>`;
+    const view = document.createElement("div");
+    view.className = "mapview";
+    view.appendChild(svg);
+    wrap.appendChild(bar);
+    wrap.appendChild(view);
+
+    const zBtn = bar.querySelector(".zval");
+    const MAX_Z = 2.5;
+    const fitScale = () => {
+      const vw = Math.max(160, view.clientWidth - 12);
+      const vh = Math.max(240, Math.floor(window.innerHeight * 0.78) - 12);
+      return Math.min(1, vw / W, vh / H);
+    };
+    const minScale = () => Math.min(0.2, fitScale());
+    let zoom = 1;
+    function applySize(z) {
+      const sw = Math.max(1, Math.round(W * z)), sh = Math.max(1, Math.round(H * z));
+      svg.setAttribute("width", sw); svg.setAttribute("height", sh);
+      svg.style.width = sw + "px"; svg.style.height = sh + "px";
+      zBtn.textContent = Math.round(z * 100) + "%";
+    }
+    function setZoom(nextZ, ax, ay) {
+      const oldZ = zoom;
+      const clamped = Math.min(MAX_Z, Math.max(minScale(), nextZ));
+      const cx = ax == null ? view.clientWidth / 2 : ax;
+      const cy = ay == null ? view.clientHeight / 2 : ay;
+      const mx = (view.scrollLeft + cx - svg.offsetLeft) / oldZ;
+      const my = (view.scrollTop + cy - svg.offsetTop) / oldZ;
+      zoom = clamped;
+      applySize(zoom);
+      view.scrollLeft = Math.max(0, mx * zoom + svg.offsetLeft - cx);
+      view.scrollTop = Math.max(0, my * zoom + svg.offsetTop - cy);
+    }
+    function fitMap() {
+      zoom = Math.max(minScale(), fitScale());
+      applySize(zoom);
+      view.scrollLeft = 0; view.scrollTop = 0;
+    }
+    const cw = view.clientWidth;
+    if (W > cw && cw > 0) {
+      zoom = cw >= 0.75 * W ? cw / W : Math.max(0.55, Math.min(1, cw / W));
+    }
+    applySize(zoom);
+    window.__zoom = { get: () => zoom, set: setZoom, fit: fitMap };
+
+    bar.addEventListener("click", ev => {
+      const b = ev.target.closest("[data-zoom]");
+      if (!b) return;
+      ev.stopPropagation();
+      const act = b.dataset.zoom;
+      if (act === "in") setZoom(zoom * 1.25);
+      else if (act === "out") setZoom(zoom / 1.25);
+      else if (act === "reset") setZoom(1);
+      else if (act === "fit") fitMap();
+    });
+    view.addEventListener("wheel", ev => {
+      if (!ev.ctrlKey && !ev.metaKey) return;
+      ev.preventDefault();
+      const rect = view.getBoundingClientRect();
+      const factor = Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.0045));
+      setZoom(zoom * factor, ev.clientX - rect.left, ev.clientY - rect.top);
+    }, { passive: false });
+
+    let pan = null, suppressClick = false;
+    view.addEventListener("mousedown", ev => {
+      if (ev.button !== 0 || ev.target.closest(".node, button, a")) return;
+      pan = { x: ev.clientX, y: ev.clientY, sl: view.scrollLeft, st: view.scrollTop, moved: false };
+    });
+    window.addEventListener("mousemove", ev => {
+      if (!pan) return;
+      const dx = ev.clientX - pan.x, dy = ev.clientY - pan.y;
+      if (!pan.moved && Math.hypot(dx, dy) > 4) { pan.moved = true; view.classList.add("panning"); }
+      if (pan.moved) { view.scrollLeft = pan.sl - dx; view.scrollTop = pan.st - dy; }
+    });
+    window.addEventListener("mouseup", () => {
+      if (!pan) return;
+      if (pan.moved) { suppressClick = true; setTimeout(() => { suppressClick = false; }, 0); }
+      view.classList.remove("panning");
+      pan = null;
+    });
+    document.addEventListener("keydown", ev => {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const tag = (ev.target && ev.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || ev.target.isContentEditable) return;
+      if (ev.key === "+" || ev.key === "=") { ev.preventDefault(); setZoom(zoom * 1.25); }
+      else if (ev.key === "-" || ev.key === "_") { ev.preventDefault(); setZoom(zoom / 1.25); }
+      else if (ev.key === "0") { ev.preventDefault(); setZoom(1); }
+      else if (ev.key === "f" || ev.key === "F") { ev.preventDefault(); fitMap(); }
+    });
 
     // the bar under the map: widely used files (drawn without arrows), files that are not drawn
     const lines = [];
     const n1 = all.length - 1;
-    hubs.forEach(k => lines.push(`<span><button type="button" data-sel="${esc(k)}">${esc(short(k))}</button>: called from ${users[k].length} of the other ${n1} files, so drawn without arrows.</span>`));
+    hubs.forEach(k => lines.push(`<span><button type="button" data-sel="${esc(k)}">${esc(short(k))}</button>: called from ${codeUsers[k].length} of the other ${n1} files, so drawn without arrows.</span>`));
     if (quiet.length) lines.push(`<span>${quiet.map(k => `<button type="button" data-sel="${esc(k)}">${esc(short(k))}</button>`).join(", ")}: no functions and no links (documentation or package setup).</span>`);
     if ((D.native || []).length) lines.push(`<span>Compiled code: ${D.native.map(esc).join(", ")}. It is reached through the R wrappers it exports.</span>`);
     if (G.engine === "lanes") lines.push(`<span class="warn">The layout engine (ELK) could not run, so files sit in fixed lanes and some links may cross files.</span>`);
@@ -491,8 +640,19 @@ const D = /*__DATA__*/null;
     // ------------------------------------------------------------------ selection
     const detail = $("#detail");
     let sel = null;
-    const lst = ids => ids.length ? `<ul>${ids.slice().sort().map(i => `<li><button type="button" data-sel="${esc(i)}">${esc(short(i))}</button></li>`).join("")}</ul>` : `<span class="none">none</span>`;
+    const uniqSort = ids => Array.from(new Set(ids)).sort();
+    const lst = ids => { const u = uniqSort(ids); return u.length ? `<ul>${u.map(i => `<li><button type="button" data-sel="${esc(i)}">${esc(short(i))}</button></li>`).join("")}</ul>` : `<span class="none">none</span>`; };
     const eachEdge = fn => edgeEls.forEach((p, i) => { if (p) fn(p, edges[i]); });
+    function ioHtml(items, dir) {
+      if (!items || !items.length) return `<span class="none">none</span>`;
+      return `<ul class="iolist">${items.map(it => {
+        const peers = uniqSort((it[dir] || []).filter(p => files[p]));
+        const who = peers.length
+          ? ` <span class="none">(${dir === "from" ? "from" : "→"} </span>${peers.map(p => `<button type="button" data-sel="${esc(p)}">${esc(short(p))}</button>`).join(", ")}<span class="none">)</span>`
+          : ` <span class="none">(${dir === "from" ? "external input" : "final output"})</span>`;
+        return `<li><span class="art">${esc(it.artifact)}</span>${who}${it.detail ? `<span class="artmeta">${esc(it.detail)}</span>` : ""}</li>`;
+      }).join("")}</ul>`;
+    }
     function extHtml(f) {
       const ex = f.external || [];
       if (!ex.length) return `<span class="none">none</span>`;
@@ -504,8 +664,8 @@ const D = /*__DATA__*/null;
       if (!sel) {
         svg.classList.remove("dim");
         Object.values(nodeEls).forEach(n => n.classList.remove("on", "sel"));
-        eachEdge((p, e) => { p.classList.remove("on"); p.classList.toggle("hidden", !e.show); p.setAttribute("marker-end", "url(#ah)"); });
-        detail.innerHTML = `<h2>Select a file</h2><p class="meta">Or press Tab to move between files, Enter to open one. ${drawn.length} files drawn, ${edges.length} links.</p>`;
+        eachEdge((p, e) => { p.classList.remove("on"); p.classList.toggle("hidden", !e.show); p.setAttribute("marker-end", edgeEnd(e, false)); });
+        detail.innerHTML = `<h2>Select a file</h2><p class="meta">Or press Tab to move between files, Enter to open one. Drag to pan; pinch, Ctrl+scroll, or use +/−/Fit to zoom. ${drawn.length} files drawn, ${edges.length} links${nDataEdges ? ` (${nDataEdges} data flow)` : ""}.</p>`;
         return;
       }
       const f = files[sel], on = new Set([sel, ...deps[sel], ...users[sel]]);
@@ -514,16 +674,18 @@ const D = /*__DATA__*/null;
       eachEdge((p, e) => {
         const inv = e.a === sel || e.b === sel;
         p.classList.toggle("on", inv); p.classList.toggle("hidden", !(e.show || inv));
-        p.setAttribute("marker-end", inv ? "url(#ah-on)" : "url(#ah)");
+        p.setAttribute("marker-end", edgeEnd(e, inv));
         if (inv) eg.appendChild(p); // draw highlighted links on top
       });
       const MAXD = 80, ds = f.defs.slice(0, MAXD);
+      const showIO = hasAnyData || hasIO(sel);
       detail.innerHTML = `<div class="head"><h2>${esc(sel)}</h2><button type="button" class="copy" data-copy="${esc(sel)}" title="Copy the path">copy path</button></div>
         <p class="meta">${esc(label(f.group))} · ${f.lines} lines${f.label ? ` · ${esc(f.label)}` : ""}</p>
         ${f.summary ? `<p>${esc(f.summary)}${f.summary_source && f.summary_source !== "config" ? ` <span class="none">(from the ${esc(f.summary_source)})</span>` : ""}</p>` : `<p class="none">No description: add <code>summary</code> under <code>[files."${esc(sel)}"]</code> in the config, or a docstring or header comment to the file.</p>`}
         <div class="cols">
-          <div><h3>Calls into</h3>${lst(deps[sel])}</div>
-          <div><h3>Used by</h3>${lst(users[sel])}</div>
+          ${showIO ? `<div><h3>Data in (reads)</h3>${ioHtml(f.reads, "from")}</div><div><h3>Data out (writes)</h3>${ioHtml(f.writes, "to")}</div>` : ""}
+          <div><h3>Calls into</h3>${lst(codeDeps[sel])}</div>
+          <div><h3>Used by</h3>${lst(codeUsers[sel])}</div>
           <div><h3>Defines (${f.defs.length})</h3>${f.defs.length ? `<ul>${ds.map(d => `<li><button type="button" data-copy="${esc(sel + ":" + d.line)}" title="Copy ${esc(sel)}:${d.line}">${esc(d.name)}</button> <span class="none">:${d.line}</span></li>`).join("")}${f.defs.length > MAXD ? `<li class="none">… ${f.defs.length - MAXD} more</li>` : ""}</ul>` : `<span class="none">none</span>`}</div>
           <div><h3>External dependencies</h3>${extHtml(f)}</div>
         </div>`;
@@ -531,7 +693,7 @@ const D = /*__DATA__*/null;
     }
     function select(k) { sel = sel === k ? null : k; render(); }
     window.__select = k => { sel = k; render(); }; // for checks from a test harness
-    svg.addEventListener("click", () => { sel = null; render(); });
+    svg.addEventListener("click", () => { if (suppressClick) return; sel = null; render(); });
     render();
   }
 
